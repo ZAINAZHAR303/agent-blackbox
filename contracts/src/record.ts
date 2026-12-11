@@ -170,8 +170,13 @@ export type BlackBoxRecord =
   | ResultRecord
   | SessionEndRecord;
 
-/** A record before the chain library fills in prev_hash, hash and sig. */
-export type UnsignedRecord<R extends BlackBoxRecord = BlackBoxRecord> = Omit<R, "prev_hash" | "hash" | "sig">;
+/**
+ * A record before the chain library fills in prev_hash, hash and sig.
+ * Distributive, so UnsignedRecord (no argument) keeps each record type's own fields.
+ */
+export type UnsignedRecord<R extends BlackBoxRecord = BlackBoxRecord> = R extends BlackBoxRecord
+  ? Omit<R, "prev_hash" | "hash" | "sig">
+  : never;
 
 /** Tool name as exposed to the agent: "<server>__<tool>". */
 export const TOOL_NAME_SEPARATOR = "__";

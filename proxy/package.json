@@ -13,8 +13,9 @@
     }
   },
   "dependencies": {
-    "@abb/contracts": "*",
     "@abb/chain": "*",
-    "@abb/guard": "*"
+    "@abb/contracts": "*",
+    "@abb/guard": "*",
+    "@modelcontextprotocol/sdk": "^1.32.2"
   }
 }
