@@ -43,10 +43,13 @@ export interface ChainSink {
   /** Serialises a sealed record to exactly one line (no trailing newline). */
   serialize(record: BlackBoxRecord): string;
   readonly head: Hash;
+  /** Sealed in the genesis record: "ed25519:" + base64url(raw 32-byte public key). */
+  readonly publicKey: string;
 }
 
 export class TempChain implements ChainSink {
   head: Hash = GENESIS_PREV_HASH;
+  readonly publicKey = "ed25519:UNSIGNED";
 
   seal(record: UnsignedRecord): BlackBoxRecord {
     const withPrev = { ...record, prev_hash: this.head };

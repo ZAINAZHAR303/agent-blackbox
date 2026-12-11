@@ -11,6 +11,7 @@ import {
 import {
   newSessionId,
   type GenesisRecord,
+  type Hash,
   type IntentRecord,
   type ResultRecord,
   type ResultStatus,
@@ -18,7 +19,9 @@ import {
 } from "@abb/contracts";
 import { replayClassFor, type LoadedConfig } from "./config.js";
 import { UpstreamManager } from "./upstream.js";
-import { SessionRecorder, hashJson, tempCanonicalJson, type ChainSink } from "./recorder.js";
+import { SessionRecorder, TempChain, hashJson, tempCanonicalJson, type ChainSink } from "./recorder.js";
+import { redact } from "./redact.js";
+import { SnapshotTooLargeError, snapshotWorkspace } from "./snapshot.js";
 import { log } from "./log.js";
 
 export const PROXY_SERVER_INFO = { name: "agent-black-box", version: "0.1.0" };
@@ -28,9 +31,10 @@ const PREVIEW_CHARS = 500;
 export interface ProxyOptions {
   config: LoadedConfig;
   dataDir: string;
-  /** Step 1: from BLACKBOX_AGENT_ID. Step 2: derived from the agent's token. */
+  /** Resolved from the agent's token by the caller (see tokens.ts). Never from the agent's own claim. */
   agentId: string;
   sessionId?: string;
+  /** Role B's signed chain. Defaults to the unsigned TempChain. */
   chain?: ChainSink;
 }
 
@@ -47,6 +51,8 @@ export class BlackBoxProxy {
   readonly server: Server;
   readonly recorder: SessionRecorder;
   private readonly upstream: UpstreamManager;
+  private readonly chain: ChainSink;
+  private snapshotBlob: Hash | null = null;
   private genesisWritten = false;
   private shuttingDown: Promise<void> | null = null;
   private readonly counts = { intents: 0, results: 0, blocked: 0, approvals: 0 };
@@ -54,7 +60,8 @@ export class BlackBoxProxy {
   constructor(private readonly opts: ProxyOptions) {
     this.sessionId = opts.sessionId ?? newSessionId();
     this.upstream = new UpstreamManager(opts.config);
-    this.recorder = new SessionRecorder(opts.dataDir, this.sessionId, opts.agentId, opts.chain);
+    this.chain = opts.chain ?? new TempChain();
+    this.recorder = new SessionRecorder(opts.dataDir, this.sessionId, opts.agentId, this.chain);
     this.server = new Server(PROXY_SERVER_INFO, { capabilities: { tools: { listChanged: false } } });
 
     this.server.oninitialized = () => this.ensureGenesis();
@@ -64,9 +71,28 @@ export class BlackBoxProxy {
     );
   }
 
-  /** Starts every upstream server. Call before connect(). */
+  /** Snapshots the workspace, then starts every upstream server. Call before connect(). */
   async start(): Promise<void> {
+    await this.takeSnapshot();
     await this.upstream.start();
+  }
+
+  private workspaceRoot(): string {
+    const root = this.opts.config.workspace?.root;
+    return root ? resolve(this.opts.config.baseDir, root) : this.opts.config.baseDir;
+  }
+
+  private async takeSnapshot(): Promise<void> {
+    const ws = this.opts.config.workspace;
+    if (!ws?.root || ws.snapshot_on_start === false) return;
+    try {
+      const bytes = await snapshotWorkspace(this.workspaceRoot(), ws.exclude ? { exclude: ws.exclude } : {});
+      this.snapshotBlob = this.recorder.writeBlob(bytes);
+      log(`workspace snapshot: ${(bytes.length / 1024).toFixed(1)} KB (${this.snapshotBlob.slice(0, 19)}…)`);
+    } catch (err) {
+      if (!(err instanceof SnapshotTooLargeError)) throw err;
+      log(`warning: ${err.message}; recording without a snapshot (replay will not be able to restore it)`);
+    }
   }
 
   /** Connects the agent side. The session ends when this transport closes. */
@@ -80,14 +106,13 @@ export class BlackBoxProxy {
     if (this.genesisWritten) return;
     this.genesisWritten = true;
     const client = this.server.getClientVersion();
-    const root = this.opts.config.workspace?.root;
     this.recorder.append<GenesisRecord>({
       type: "genesis",
-      proxy_public_key: "ed25519:UNSIGNED", // Step 2: real public key from chain/
+      proxy_public_key: this.chain.publicKey,
       client_info: client ? { name: client.name, version: client.version } : null,
       workspace: {
-        root: root ? resolve(this.opts.config.baseDir, root) : this.opts.config.baseDir,
-        snapshot_blob: null, // Step 2: tar.gz snapshot of the workspace
+        root: this.workspaceRoot(),
+        snapshot_blob: this.snapshotBlob,
       },
       tool_servers: this.upstream.seals(),
       policy_hash: null, // Step 3: hash of the loaded policy file
@@ -106,13 +131,15 @@ export class BlackBoxProxy {
     const replayClass = replayClassFor(this.opts.config, target.server, target.tool);
 
     // 1. Write-ahead: the intent is on disk before anything reaches the tool.
+    //    Secrets are masked in storage only; the tool still receives the original args.
+    const storedArgs = redact(args, "/args");
     const intent = this.recorder.append<IntentRecord>({
       type: "intent",
       server: target.server,
       tool: target.tool,
-      args,
+      args: storedArgs.value,
       args_hash: hashJson(args),
-      redactions: [], // Step 2
+      redactions: storedArgs.redactions,
       jsonrpc_id: jsonrpcId,
       replay_class: replayClass,
       guard: { decision: "allow", rule_id: null }, // Step 3
@@ -143,17 +170,18 @@ export class BlackBoxProxy {
     const durationMs = Math.round(performance.now() - started);
 
     // 3. Result. If the session closed meanwhile, leave the intent unmatched ("outcome unknown").
+    //    The agent gets the original result; storage gets the redacted copy + original hash.
     if (!this.recorder.closed) {
-      const bytes = tempCanonicalJson(payload);
-      const blob = this.recorder.writeBlob(bytes);
+      const stored = redact(payload, "/result");
+      const blob = this.recorder.writeBlob(tempCanonicalJson(stored.value));
       this.recorder.append<ResultRecord>({
         type: "result",
         intent_seq: intent.seq,
         status,
         result_blob: blob,
-        result_hash: hashJson(payload), // Step 2: differs from the blob once redaction exists
-        preview: previewOf(payload),
-        redactions: [],
+        result_hash: hashJson(payload),
+        preview: previewOf(stored.value),
+        redactions: stored.redactions,
         duration_ms: durationMs,
         replay_class: replayClass,
       });

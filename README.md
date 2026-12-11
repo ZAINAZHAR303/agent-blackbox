@@ -49,6 +49,36 @@ npm run typecheck
 npm test
 ```
 
+## Record an agent
+
+1. Create a token for the agent (shown once):
+
+   ```bash
+   npm run -s blackbox -- token cleanup-agent
+   ```
+
+2. List the real tool servers in `servers.json` (see `servers.example.json`).
+   Optionally set `workspace.root` to snapshot the folder the agent works in.
+
+3. Point the agent's MCP config at the proxy instead of the tools. Example:
+
+   ```json
+   {
+     "mcpServers": {
+       "blackbox": {
+         "command": "node",
+         "args": ["--conditions=source", "--import", "tsx", "cli/src/index.ts", "proxy", "--config", "servers.json"],
+         "cwd": "/path/to/agent-black-box",
+         "env": { "BLACKBOX_TOKEN": "bbt_..." }
+       }
+     }
+   }
+   ```
+
+   The agent sees every tool as `<server>__<tool>`. Each call is recorded in
+   `.blackbox/sessions/<session_id>/records.jsonl` (intent before the call, result after).
+   Secrets are masked in storage only; the agent and tools see real values.
+
 ## Team workflow
 
 - Work on a branch per task, open small PRs. **A merges; `main` must always build.**
