@@ -79,6 +79,27 @@ npm test
    `.blackbox/sessions/<session_id>/records.jsonl` (intent before the call, result after).
    Secrets are masked in storage only; the agent and tools see real values.
 
+## Guard rules and human approval
+
+Set `policy_file` in `servers.json` to a rules file (format: `contracts/policy.schema.json`,
+example: `contracts/examples/rules.example.yaml`). Before every call the proxy asks the rules:
+
+- `deny`: the call is never forwarded; the agent gets a "Blocked by Agent Black Box" tool error.
+- `require_approval`: the call pauses until a human answers in a second terminal:
+
+  ```bash
+  npm run -s blackbox -- watch          # y/n prompt for each paused call
+  npm run -s blackbox -- approvals      # or list them…
+  npm run -s blackbox -- approve <id>   # …and answer one by one
+  npm run -s blackbox -- deny <id> --reason "production data"
+  ```
+
+  No answer within `approval_timeout_ms` (default 45 s) means blocked.
+
+Every decision is in the log: the intent carries the rule and decision, an `approval` record
+names who decided, and a `blocked` result shows the call never ran. Rule errors fail closed.
+Keep `BLACKBOX_DATA_DIR` outside the agent's workspace so the agent cannot approve itself.
+
 ## Team workflow
 
 - Work on a branch per task, open small PRs. **A merges; `main` must always build.**

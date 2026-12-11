@@ -55,7 +55,7 @@ test("proxy forwards calls and writes a write-ahead intent/result chain", async 
 
   // Tools are exposed with the server prefix.
   const { tools } = await client.listTools();
-  assert.deepEqual(tools.map((t) => t.name).sort(), ["tools__big", "tools__crash", "tools__echo", "tools__fail", "tools__slow"]);
+  assert.deepEqual(tools.map((t) => t.name).sort(), ["tools__big", "tools__crash", "tools__echo", "tools__fail", "tools__slow", "tools__touch"]);
 
   // ok
   const echo = await client.callTool({ name: "tools__echo", arguments: { text: "hello" } });
@@ -88,7 +88,7 @@ test("proxy forwards calls and writes a write-ahead intent/result chain", async 
   assert.equal(genesis.type, "genesis");
   assert.deepEqual(genesis.client_info, { name: "test-agent-client", version: "9.9.9" });
   assert.equal(genesis.tool_servers[0]?.server_info?.name, "test-tools");
-  assert.equal(genesis.tool_servers[0]?.tools.length, 5);
+  assert.equal(genesis.tool_servers[0]?.tools.length, 6);
 
   // Five calls -> five intent/result pairs, each intent immediately before its result.
   const types = records.map((r) => r.type);

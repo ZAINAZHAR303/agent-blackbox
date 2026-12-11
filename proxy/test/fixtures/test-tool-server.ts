@@ -29,6 +29,11 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
     },
     { name: "crash", description: "Answers with a JSON-RPC error.", inputSchema: { type: "object" } },
     { name: "big", description: "Returns 20 KB of text.", inputSchema: { type: "object" } },
+    {
+      name: "touch",
+      description: "Creates a file (a real side effect, so tests can prove a call did or did not run).",
+      inputSchema: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
+    },
   ],
 }));
 
@@ -46,6 +51,14 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
       throw new McpError(ErrorCode.InternalError, "tool crashed");
     case "big":
       return { content: [{ type: "text", text: "x".repeat(20_000) }] };
+    case "touch": {
+      const { mkdirSync, writeFileSync } = await import("node:fs");
+      const { dirname } = await import("node:path");
+      const path = String(args.path);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, "touched");
+      return { content: [{ type: "text", text: `created ${path}` }] };
+    }
     default:
       throw new McpError(ErrorCode.InvalidParams, `unknown tool ${req.params.name}`);
   }

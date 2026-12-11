@@ -9,10 +9,15 @@ import {
   type CallToolResult,
 } from "@modelcontextprotocol/sdk/types.js";
 import {
+  approvalId,
   newSessionId,
+  type ApprovalRecord,
   type GenesisRecord,
+  type GuardEvaluation,
+  type GuardEvaluator,
   type Hash,
   type IntentRecord,
+  type ReplayClass,
   type ResultRecord,
   type ResultStatus,
   type SessionEndRecord,
@@ -22,10 +27,17 @@ import { UpstreamManager } from "./upstream.js";
 import { SessionRecorder, TempChain, hashJson, tempCanonicalJson, type ChainSink } from "./recorder.js";
 import { redact } from "./redact.js";
 import { SnapshotTooLargeError, snapshotWorkspace } from "./snapshot.js";
+import { FileApprover, type ApprovalOutcome, type Approver } from "./approvals.js";
+import { allowAll } from "./guard-loader.js";
 import { log } from "./log.js";
 
 export const PROXY_SERVER_INFO = { name: "agent-black-box", version: "0.1.0" };
 const DEFAULT_CALL_TIMEOUT_MS = 60_000;
+/**
+ * Many MCP clients give up on a request after 60 s, so a paused call must be decided
+ * well before that or the agent sees a timeout instead of our clear "blocked" message.
+ */
+const DEFAULT_APPROVAL_TIMEOUT_MS = 45_000;
 const PREVIEW_CHARS = 500;
 
 export interface ProxyOptions {
@@ -36,6 +48,10 @@ export interface ProxyOptions {
   sessionId?: string;
   /** Role B's signed chain. Defaults to the unsigned TempChain. */
   chain?: ChainSink;
+  /** Role B's rule evaluator (see guard-loader.ts). Defaults to allow-all. */
+  guard?: GuardEvaluator;
+  /** How a human answers require_approval. Defaults to file-based approvals in dataDir. */
+  approver?: Approver;
 }
 
 export type ShutdownReason = SessionEndRecord["reason"];
@@ -52,6 +68,10 @@ export class BlackBoxProxy {
   readonly recorder: SessionRecorder;
   private readonly upstream: UpstreamManager;
   private readonly chain: ChainSink;
+  private readonly guard: GuardEvaluator;
+  private readonly approver: Approver;
+  /** Aborts pending approvals when the session ends. */
+  private readonly lifetime = new AbortController();
   private snapshotBlob: Hash | null = null;
   private genesisWritten = false;
   private shuttingDown: Promise<void> | null = null;
@@ -61,6 +81,8 @@ export class BlackBoxProxy {
     this.sessionId = opts.sessionId ?? newSessionId();
     this.upstream = new UpstreamManager(opts.config);
     this.chain = opts.chain ?? new TempChain();
+    this.guard = opts.guard ?? allowAll;
+    this.approver = opts.approver ?? new FileApprover(opts.dataDir);
     this.recorder = new SessionRecorder(opts.dataDir, this.sessionId, opts.agentId, this.chain);
     this.server = new Server(PROXY_SERVER_INFO, { capabilities: { tools: { listChanged: false } } });
 
@@ -115,7 +137,7 @@ export class BlackBoxProxy {
         snapshot_blob: this.snapshotBlob,
       },
       tool_servers: this.upstream.seals(),
-      policy_hash: null, // Step 3: hash of the loaded policy file
+      policy_hash: this.guard.policyHash,
     });
   }
 
@@ -130,7 +152,10 @@ export class BlackBoxProxy {
 
     const replayClass = replayClassFor(this.opts.config, target.server, target.tool);
 
-    // 1. Write-ahead: the intent is on disk before anything reaches the tool.
+    // 1. Guard: decide before anything is recorded or forwarded. Rules see the original args.
+    const evaluation = this.evaluate(target.server, target.tool, args);
+
+    // 2. Write-ahead: the intent (with the decision) is on disk before anything reaches the tool.
     //    Secrets are masked in storage only; the tool still receives the original args.
     const storedArgs = redact(args, "/args");
     const intent = this.recorder.append<IntentRecord>({
@@ -142,11 +167,26 @@ export class BlackBoxProxy {
       redactions: storedArgs.redactions,
       jsonrpc_id: jsonrpcId,
       replay_class: replayClass,
-      guard: { decision: "allow", rule_id: null }, // Step 3
+      guard: { decision: evaluation.decision, rule_id: evaluation.rule_id },
     });
     this.counts.intents += 1;
 
-    // 2. Forward.
+    // 3. Enforce.
+    if (evaluation.decision === "deny") {
+      return this.block(intent.seq, replayClass, `rule "${evaluation.rule_id}"${this.describeRule(evaluation.rule_id)} denies this call`);
+    }
+    if (evaluation.decision === "require_approval") {
+      const outcome = await this.askHuman(intent.seq, target.server, target.tool, storedArgs.value, evaluation.rule_id!);
+      if (outcome.decision !== "approved") {
+        const why =
+          outcome.decision === "denied"
+            ? `a human reviewer (${outcome.decided_by}) denied this call${outcome.reason ? `: ${outcome.reason}` : ""}`
+            : `no human approved this call in time (${outcome.reason})`;
+        return this.block(intent.seq, replayClass, `${why}. Rule "${evaluation.rule_id}"${this.describeRule(evaluation.rule_id)}`);
+      }
+    }
+
+    // 4. Forward.
     const started = performance.now();
     let status: ResultStatus;
     let payload: unknown;
@@ -169,7 +209,7 @@ export class BlackBoxProxy {
     }
     const durationMs = Math.round(performance.now() - started);
 
-    // 3. Result. If the session closed meanwhile, leave the intent unmatched ("outcome unknown").
+    // 5. Result. If the session closed meanwhile, leave the intent unmatched ("outcome unknown").
     //    The agent gets the original result; storage gets the redacted copy + original hash.
     if (!this.recorder.closed) {
       const stored = redact(payload, "/result");
@@ -192,9 +232,99 @@ export class BlackBoxProxy {
     return result!;
   }
 
+  /** Fails closed: an evaluator error blocks the call instead of letting it through. */
+  private evaluate(server: string, tool: string, args: Record<string, unknown>): GuardEvaluation {
+    try {
+      return this.guard.evaluate({
+        server,
+        tool,
+        args,
+        agent_id: this.opts.agentId,
+        session_id: this.sessionId,
+        ts: new Date().toISOString(),
+      });
+    } catch (err) {
+      log(`guard error, blocking ${server}.${tool}: ${(err as Error).message}`);
+      return { decision: "deny", rule_id: "guard-error", triggered: [] };
+    }
+  }
+
+  private describeRule(ruleId: string | null): string {
+    const description = this.guard.rules.find((r) => r.id === ruleId)?.description;
+    return description ? ` (${description})` : "";
+  }
+
+  /** Pauses the call until a human decides, then records the decision. */
+  private async askHuman(
+    intentSeq: number,
+    server: string,
+    tool: string,
+    redactedArgs: Record<string, unknown>,
+    ruleId: string,
+  ): Promise<ApprovalOutcome> {
+    const now = Date.now();
+    const timeoutMs = this.opts.config.approval_timeout_ms ?? DEFAULT_APPROVAL_TIMEOUT_MS;
+    const id = approvalId(this.sessionId, intentSeq);
+    log(`approval needed for ${server}.${tool} (rule "${ruleId}"): run  blackbox watch  or  blackbox approve ${id}`);
+    const outcome = await this.approver.request(
+      {
+        id,
+        session_id: this.sessionId,
+        agent_id: this.opts.agentId,
+        intent_seq: intentSeq,
+        server,
+        tool,
+        args: redactedArgs,
+        rule_id: ruleId,
+        rule_description: this.guard.rules.find((r) => r.id === ruleId)?.description ?? null,
+        requested_at: new Date(now).toISOString(),
+        expires_at: new Date(now + timeoutMs).toISOString(),
+      },
+      this.lifetime.signal,
+    );
+    if (!this.recorder.closed) {
+      this.recorder.append<ApprovalRecord>({
+        type: "approval",
+        intent_seq: intentSeq,
+        decision: outcome.decision,
+        decided_by: outcome.decided_by,
+        reason: outcome.reason,
+      });
+      this.counts.approvals += 1;
+    }
+    log(`approval ${id}: ${outcome.decision} by ${outcome.decided_by}`);
+    return outcome;
+  }
+
+  /**
+   * Records a "blocked" result (nothing was forwarded) and tells the agent why, as a
+   * tool error so the model can read it and change course.
+   */
+  private block(intentSeq: number, replayClass: ReplayClass, why: string): CallToolResult {
+    const message = `Blocked by Agent Black Box: ${why}. The call was NOT executed.`;
+    if (!this.recorder.closed) {
+      this.recorder.append<ResultRecord>({
+        type: "result",
+        intent_seq: intentSeq,
+        status: "blocked",
+        result_blob: null,
+        result_hash: null,
+        preview: message.length > PREVIEW_CHARS ? `${message.slice(0, PREVIEW_CHARS)}…` : message,
+        redactions: [],
+        duration_ms: 0,
+        replay_class: replayClass,
+      });
+      this.counts.results += 1;
+      this.counts.blocked += 1;
+    }
+    log(message);
+    return { content: [{ type: "text", text: message }], isError: true };
+  }
+
   /** Idempotent. Writes session_end (if the session started), closes everything. */
   shutdown(reason: ShutdownReason): Promise<void> {
     this.shuttingDown ??= (async () => {
+      this.lifetime.abort(); // pending approvals stop waiting; their intents stay "outcome unknown"
       if (this.genesisWritten && !this.recorder.closed) {
         this.recorder.append<SessionEndRecord>({ type: "session_end", reason, counts: { ...this.counts } });
       }

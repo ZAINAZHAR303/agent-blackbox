@@ -2,6 +2,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { loadConfig } from "./config.js";
 import { BlackBoxProxy } from "./proxy.js";
 import { resolveToken } from "./tokens.js";
+import { loadGuard } from "./guard-loader.js";
 import { log } from "./log.js";
 
 export interface RunProxyOptions {
@@ -28,7 +29,8 @@ export async function runStdioProxy(opts: RunProxyOptions): Promise<void> {
   }
 
   const config = loadConfig(opts.configPath);
-  const proxy = new BlackBoxProxy({ config, dataDir: opts.dataDir, agentId });
+  const guard = await loadGuard(config);
+  const proxy = new BlackBoxProxy({ config, dataDir: opts.dataDir, agentId, guard });
   await proxy.start();
 
   const stop = (reason: "proxy_shutdown" | "client_closed") => {

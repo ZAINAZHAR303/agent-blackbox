@@ -20,6 +20,9 @@ Use the helpers in `contracts/src/layout.ts` instead of building paths by hand.
 │   └── proofs/<rule_id>.json    GuardProofReport for each rule
 ├── replays/
 │   └── r_…/report.json          ReplayReport
+├── approvals/                   Paused require_approval calls (transient)
+│   ├── <session>-<seq>.request.json    ApprovalRequest, written by the proxy
+│   └── <session>-<seq>.decision.json   ApprovalDecision, written by `blackbox approve|deny|watch` or the UI
 └── anchor-repo/                 Local clone of the public anchor repo (Role B)
 ```
 
@@ -34,6 +37,11 @@ Use the helpers in `contracts/src/layout.ts` instead of building paths by hand.
 | `tokens.json` | `blackbox token <agent_id>` (A) | Proxy |
 | `policies/` | Guard tools (B), human approval via CLI | Proxy, UI |
 | `replays/` | Replay engine (C) | UI, CLI, MCP server |
+| `approvals/*.request.json` | Proxy (A) | CLI, UI |
+| `approvals/*.decision.json` | Human via CLI (A) or UI (D) | Proxy |
+
+**Keep `BLACKBOX_DATA_DIR` outside the agent's workspace.** If the agent's file tools can
+reach it, the agent could write its own approval decision.
 
 ## Rules every role relies on
 
