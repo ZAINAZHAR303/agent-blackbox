@@ -1,0 +1,23 @@
+# Dependencies and build output
+node_modules/
+dist/
+*.tsbuildinfo
+coverage/
+
+# Secrets: never commit
+.env
+.env.*
+!.env.example
+
+# Black Box runtime data: recorded sessions, blobs and the proxy's PRIVATE signing key
+.blackbox/
+*.ed25519.key
+
+# Demo workspaces created at runtime
+demo/workspace-run*/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

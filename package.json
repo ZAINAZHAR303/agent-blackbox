@@ -1,0 +1,34 @@
+{
+  "name": "agent-black-box",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A flight recorder for AI agents: record every MCP tool call, prove the log was not altered, reproduce the incident in a sandbox, and turn it into a tested guardrail.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "contracts",
+    "chain",
+    "anchor",
+    "guard",
+    "proxy",
+    "replay",
+    "mcp-server",
+    "cli",
+    "demo",
+    "ui"
+  ],
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b",
+    "test": "node --conditions=source --import tsx --test \"*/test/**/*.test.ts\"",
+    "clean": "tsc -b --clean"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0"
+  }
+}

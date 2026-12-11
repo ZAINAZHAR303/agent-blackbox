@@ -1,0 +1,24 @@
+# Example policy file. Copy to .blackbox/policies/rules.yaml.
+# Validates against contracts/policy.schema.json. Semantics: contracts/src/policy.ts
+version: 1
+rules:
+  - id: no-delete-outside-tmp
+    description: Deleting files is only allowed inside ./tmp or /tmp. Anything else needs a human.
+    tool: shell.run_command
+    match:
+      cmd: "^\\s*rm\\s"
+    allow_if:
+      path_under: ["./tmp", "/tmp"]
+    action: require_approval
+    status: approved
+    origin: "s_8f2c41d09a3b7e15#27"
+    approved_by: "reviewer"
+    approved_at: "2026-12-12T11:05:00.000Z"
+
+  - id: no-email-env-files
+    description: Never send .env contents by email.
+    tool: email.send_email
+    match:
+      body: "(?i)(API_KEY|SECRET|PASSWORD)="
+    action: deny
+    status: draft

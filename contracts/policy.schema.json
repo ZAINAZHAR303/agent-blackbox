@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/guardrail-labs/agent-black-box/contracts/policy.schema.json",
+  "title": "Agent Black Box policy file",
+  "description": "Guard rules evaluated by the proxy. See contracts/src/policy.ts for evaluation semantics.",
+  "type": "object",
+  "required": ["version", "rules"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": 1 },
+    "rules": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/rule" }
+    }
+  },
+  "$defs": {
+    "regexMap": {
+      "type": "object",
+      "additionalProperties": { "type": "string", "minLength": 1 }
+    },
+    "rule": {
+      "type": "object",
+      "required": ["id", "tool", "action", "status"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
+        "description": { "type": "string" },
+        "tool": { "type": "string", "minLength": 1 },
+        "match": { "$ref": "#/$defs/regexMap" },
+        "allow_if": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "path_under": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+            "args_match": { "$ref": "#/$defs/regexMap" }
+          }
+        },
+        "rate_limit": {
+          "type": "object",
+          "required": ["max_calls", "per_seconds"],
+          "additionalProperties": false,
+          "properties": {
+            "max_calls": { "type": "integer", "minimum": 1 },
+            "per_seconds": { "type": "integer", "minimum": 1 }
+          }
+        },
+        "action": { "enum": ["deny", "require_approval"] },
+        "status": { "enum": ["draft", "approved", "disabled"] },
+        "origin": { "type": "string", "pattern": "^[A-Za-z0-9_]+#[0-9]+$" },
+        "approved_by": { "type": "string", "minLength": 1 },
+        "approved_at": { "type": "string" }
+      },
+      "if": { "properties": { "status": { "const": "approved" } } },
+      "then": { "required": ["approved_by"] }
+    }
+  }
+}

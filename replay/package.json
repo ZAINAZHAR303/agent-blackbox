@@ -1,0 +1,19 @@
+{
+  "name": "@abb/replay",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Hybrid replay: restore the genesis snapshot in a fresh sandbox, re-run local tools, serve external ones from the cassette, report divergence.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@abb/contracts": "*",
+    "@abb/chain": "*"
+  }
+}

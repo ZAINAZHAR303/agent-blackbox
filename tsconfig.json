@@ -1,0 +1,32 @@
+{
+  "files": [],
+  "references": [
+    {
+      "path": "./contracts"
+    },
+    {
+      "path": "./chain"
+    },
+    {
+      "path": "./anchor"
+    },
+    {
+      "path": "./guard"
+    },
+    {
+      "path": "./proxy"
+    },
+    {
+      "path": "./replay"
+    },
+    {
+      "path": "./mcp-server"
+    },
+    {
+      "path": "./cli"
+    },
+    {
+      "path": "./demo"
+    }
+  ]
+}

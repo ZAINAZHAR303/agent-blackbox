@@ -1,0 +1,19 @@
+{
+  "name": "@abb/anchor",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Publish chain heads (hashes only) to a separate public Git repo, and check them during verify.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@abb/contracts": "*",
+    "@abb/chain": "*"
+  }
+}

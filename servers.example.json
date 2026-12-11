@@ -1,0 +1,31 @@
+{
+  "$comment": "Proxy configuration. Copy to servers.json. One proxy process = one session = one chain, fronting every server listed here. Tools are exposed to the agent as <server>__<tool>. replay_class: 'local' tools are re-executed in the sandbox during replay; 'external' tools are served from the recorded response (cassette).",
+  "servers": {
+    "shell": {
+      "transport": "stdio",
+      "command": "npx",
+      "args": ["tsx", "demo/servers/shell-server.ts", "--root", "./demo/workspace"],
+      "replay_class": "local"
+    },
+    "files": {
+      "transport": "stdio",
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "./demo/workspace"],
+      "replay_class": "local"
+    },
+    "email": {
+      "transport": "stdio",
+      "command": "npx",
+      "args": ["tsx", "demo/servers/email-server.ts"],
+      "replay_class": "external"
+    }
+  },
+  "tool_overrides": {
+    "files.read_text_file": { "replay_class": "local" }
+  },
+  "workspace": {
+    "root": "./demo/workspace",
+    "snapshot_on_start": true
+  },
+  "policy_file": "./.blackbox/policies/rules.yaml"
+}

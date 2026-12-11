@@ -1,0 +1,5 @@
+# Keep LF everywhere so hashes of committed fixtures are identical on every OS.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.gz binary
