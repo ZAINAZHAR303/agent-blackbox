@@ -25,7 +25,8 @@
     "typecheck": "tsc -b",
     "test": "node --conditions=source --import tsx --test \"*/test/**/*.test.ts\"",
     "clean": "tsc -b --clean",
-    "proxy": "node --conditions=source --import tsx proxy/src/main.ts"
+    "proxy": "node --conditions=source --import tsx proxy/src/main.ts",
+    "blackbox": "node --conditions=source --import tsx cli/src/index.ts"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

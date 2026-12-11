@@ -18,7 +18,13 @@ export interface ProxyConfig {
   servers: Record<string, ServerConfig>;
   /** "<server>.<tool>" -> overrides */
   tool_overrides?: Record<string, { replay_class?: ReplayClass }>;
-  workspace?: { root: string; snapshot_on_start?: boolean };
+  workspace?: {
+    root: string;
+    /** Default true when a root is set. */
+    snapshot_on_start?: boolean;
+    /** Names left out of the snapshot. Default: .git, node_modules, .blackbox */
+    exclude?: string[];
+  };
   policy_file?: string;
   /** Per-call timeout for upstream tools. Default 60 s. */
   call_timeout_ms?: number;

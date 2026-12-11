@@ -16,6 +16,7 @@
     "@abb/chain": "*",
     "@abb/contracts": "*",
     "@abb/guard": "*",
-    "@modelcontextprotocol/sdk": "^1.32.2"
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "tar": "^8.1.7"
   }
 }

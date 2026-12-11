@@ -18,7 +18,7 @@ import {
   type SessionEndRecord,
   type SessionMeta,
 } from "@abb/contracts";
-import { BlackBoxProxy, parseConfig } from "@abb/proxy";
+import { BlackBoxProxy, createToken, parseConfig } from "@abb/proxy";
 
 const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
 const fixture = fileURLToPath(new URL("./fixtures/test-tool-server.ts", import.meta.url));
@@ -131,12 +131,13 @@ test("stdio entry point records a real agent session end to end", async () => {
   const dataDir = mkdtempSync(join(tmpdir(), "abb-stdio-"));
   const configFile = join(dataDir, "servers.json");
   writeFileSync(configFile, JSON.stringify({ servers: testServers }));
+  const token = createToken(dataDir, "stdio-agent");
 
   const transport = new StdioClientTransport({
     command: process.execPath,
-    args: ["--conditions=source", "--import", "tsx", "proxy/src/main.ts", "--config", configFile],
+    args: ["--conditions=source", "--import", "tsx", "cli/src/index.ts", "proxy", "--config", configFile],
     cwd: repoRoot,
-    env: { BLACKBOX_DATA_DIR: dataDir, BLACKBOX_AGENT_ID: "stdio-agent", BLACKBOX_QUIET: "1" },
+    env: { BLACKBOX_DATA_DIR: dataDir, BLACKBOX_TOKEN: token, BLACKBOX_QUIET: "1" },
     stderr: "inherit",
   });
   const client = new Client({ name: "stdio-test-client", version: "1.0.0" });
