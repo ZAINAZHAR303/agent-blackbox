@@ -146,6 +146,32 @@ Each replayed result is hashed and compared with the recorded `result_hash`. The
 (`tampered_result`, `environment`, `non_determinism`). The model is never re-run: replay checks
 what the tools did. Reports are saved in `.blackbox/replays/<id>/report.json`.
 
+## For other agents: the Black Box MCP server
+
+Agent Black Box is itself an MCP server, so any agent can investigate what another agent did:
+
+| Tool | What it does |
+|---|---|
+| `list_sessions` | Recorded sessions, newest first, with call and blocked counts |
+| `get_timeline` | Every step: call, arguments (secrets redacted), guard decision, approval, result |
+| `verify_session` | Hashes, signatures, links, blobs, anchor: names the exact altered record |
+| `replay_session` | Reproduces the session in a fresh sandbox, reports the first divergence |
+| `propose_guard` | Drafts a rule from a bad step and proves it on history. **Draft only**: a named human approves |
+
+Add it to an MCP client (Claude Desktop, Claude Code, Cursor...):
+
+```json
+{ "mcpServers": { "agent-black-box": {
+    "command": "node",
+    "args": ["--conditions=source", "--import", "tsx", "cli/src/index.ts", "mcp"],
+    "cwd": "/path/to/agent-black-box" } } }
+```
+
+**Reviewer agent:** `npm run -s blackbox -- review --session <id> --replay` is an MCP client that
+investigates a session only through these tools: verifies it, finds destructive steps outside `./tmp`,
+checks the agent's own report against the record ("I only removed temporary files" → contradicted by
+`#5 rm -rf ./data`), reproduces it, and proposes a proven draft rule.
+
 ## Guard: from incident to rule
 
 Rules are deterministic YAML (`contracts/policy.schema.json`), evaluated by `@abb/guard`. No LLM decides at runtime.

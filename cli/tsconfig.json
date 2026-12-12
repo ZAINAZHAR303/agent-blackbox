@@ -25,6 +25,9 @@
     },
     {
       "path": "../replay"
+    },
+    {
+      "path": "../mcp-server"
     }
   ]
 }

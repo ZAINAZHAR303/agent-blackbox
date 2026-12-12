@@ -13,9 +13,11 @@
     }
   },
   "dependencies": {
-    "@abb/contracts": "*",
+    "@abb/anchor": "*",
     "@abb/chain": "*",
+    "@abb/contracts": "*",
     "@abb/guard": "*",
-    "@abb/replay": "*"
+    "@abb/replay": "*",
+    "@modelcontextprotocol/sdk": "^1.32.2"
   }
 }

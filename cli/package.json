@@ -16,11 +16,13 @@
     "blackbox": "./dist/index.js"
   },
   "dependencies": {
-    "@abb/contracts": "*",
-    "@abb/chain": "*",
     "@abb/anchor": "*",
+    "@abb/chain": "*",
+    "@abb/contracts": "*",
     "@abb/guard": "*",
+    "@abb/mcp-server": "*",
     "@abb/proxy": "*",
-    "@abb/replay": "*"
+    "@abb/replay": "*",
+    "@modelcontextprotocol/sdk": "^1.32.2"
   }
 }
