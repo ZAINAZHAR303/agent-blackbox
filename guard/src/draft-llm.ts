@@ -24,8 +24,12 @@ export interface LlmDraftOptions {
   existing?: PolicyFile;
   /** Injectable for tests. Default: Anthropic Messages API via fetch. */
   complete?: Completer;
+  /** API key for the provider (Anthropic by default, or the one at baseUrl). */
   apiKey?: string;
+  /** Model id. Required with baseUrl; defaults to DEFAULT_MODEL for Anthropic. */
   model?: string;
+  /** Any OpenAI-compatible endpoint (Groq, Gemini, OpenRouter, Ollama...), e.g. https://api.groq.com/openai/v1 */
+  baseUrl?: string;
   /** When set, candidates are checked with the real guard proof and retried once on failure. */
   dataDir?: string;
   /** Total attempts (first try + retries with feedback). Default 2. */
@@ -74,6 +78,27 @@ export function anthropicCompleter(apiKey: string, model: string = DEFAULT_MODEL
     if (!res.ok) throw new Error(`Anthropic API ${res.status}: ${(await res.text()).slice(0, 200)}`);
     const data = (await res.json()) as { content?: Array<{ type: string; text?: string }> };
     return (data.content ?? []).filter((b) => b.type === "text").map((b) => b.text ?? "").join("\n");
+  };
+}
+
+/** Any provider that speaks the OpenAI chat-completions format (many have free tiers). */
+export function openAiCompatCompleter(baseUrl: string, apiKey: string, model: string): Completer {
+  const url = `${baseUrl.replace(/\/+$/, "")}/chat/completions`;
+  return async (system, user) => {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({
+        model,
+        temperature: 0,
+        max_tokens: 1000,
+        messages: [{ role: "system", content: system }, { role: "user", content: user }],
+      }),
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!res.ok) throw new Error(`LLM API ${res.status}: ${(await res.text()).slice(0, 200)}`);
+    const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
+    return data.choices?.[0]?.message?.content ?? "";
   };
 }
 
@@ -173,8 +198,13 @@ export async function draftRuleWithLlm(intent: IntentRecord, opts: LlmDraftOptio
 
   let complete = opts.complete;
   if (!complete) {
-    if (!opts.apiKey) return fallback("no ANTHROPIC_API_KEY set");
-    complete = anthropicCompleter(opts.apiKey, opts.model ?? DEFAULT_MODEL);
+    if (!opts.apiKey) return fallback("no API key set (LLM_API_KEY or ANTHROPIC_API_KEY)");
+    if (opts.baseUrl) {
+      if (!opts.model) return fallback("LLM_MODEL is required together with LLM_BASE_URL");
+      complete = openAiCompatCompleter(opts.baseUrl, opts.apiKey, opts.model);
+    } else {
+      complete = anthropicCompleter(opts.apiKey, opts.model ?? DEFAULT_MODEL);
+    }
   }
 
   const attempts = Math.max(1, opts.maxAttempts ?? 2);

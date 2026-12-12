@@ -74,7 +74,14 @@ test("no API key and no completer: deterministic draft, never throws", async () 
   const { intent } = incidentData();
   const r = await draftRuleWithLlm(intent, {});
   assert.equal(r.source, "deterministic");
-  assert.match(r.notes.join(" "), /ANTHROPIC_API_KEY/);
+  assert.match(r.notes.join(" "), /API key/);
+});
+
+test("baseUrl without a model falls back with a clear reason", async () => {
+  const { intent } = incidentData();
+  const r = await draftRuleWithLlm(intent, { apiKey: "k", baseUrl: "https://example.invalid/v1" });
+  assert.equal(r.source, "deterministic");
+  assert.match(r.notes.join(" "), /LLM_MODEL/);
 });
 
 test("a completer that throws (network down) falls back", async () => {

@@ -32,7 +32,7 @@ Usage:
   blackbox anchor --session <id>         Commit the session's chain head to the anchor repo
   blackbox guard draft --from <session>#<seq> [--llm] [--model <id>]
                                          Draft a rule from a bad step (saved as status: draft).
-                                         --llm asks Claude for a narrower draft (needs ANTHROPIC_API_KEY);
+                                         --llm asks an LLM for a narrower draft (needs LLM_API_KEY, see below);
                                          it is validated, proof-checked, and falls back to the built-in draft.
   blackbox guard prove <rule_id>         Incident must be blocked, past sessions must still pass
   blackbox guard approve <rule_id> --by <name> [--force]
@@ -42,8 +42,9 @@ Environment:
   BLACKBOX_DATA_DIR   where sessions, blobs and tokens live (default ./.blackbox)
   BLACKBOX_TOKEN      the agent's token, for "blackbox proxy"
   ANCHOR_REPO_URL     public Git repo that receives chain heads (empty: local-only anchor repo)
-  ANTHROPIC_API_KEY   only for "guard draft --llm"
-  BLACKBOX_LLM_MODEL  model for --llm (default claude-sonnet-5-5)
+  LLM_API_KEY         only for "guard draft --llm" (ANTHROPIC_API_KEY also works)
+  LLM_BASE_URL        OpenAI-compatible endpoint, e.g. https://api.groq.com/openai/v1 (empty: Anthropic API)
+  LLM_MODEL           model id; required with LLM_BASE_URL (default for Anthropic: claude-sonnet-5-5)
   ANCHOR_REPO_DIR     local clone of it (default <data dir>/anchor-repo)
 `;
 
@@ -131,8 +132,9 @@ async function main(argv: string[]): Promise<void> {
           const r = await draftRuleWithLlm(intent, {
             existing: policy,
             dataDir: root,
-            apiKey: process.env.ANTHROPIC_API_KEY,
-            model: flag(rest, "--model") ?? process.env.BLACKBOX_LLM_MODEL,
+            apiKey: process.env.LLM_API_KEY ?? process.env.ANTHROPIC_API_KEY,
+            baseUrl: process.env.LLM_BASE_URL || undefined,
+            model: flag(rest, "--model") ?? process.env.LLM_MODEL ?? process.env.BLACKBOX_LLM_MODEL,
           });
           rule = r.rule;
           print(r.source === "llm" ? "Draft written by the LLM (validated and proof-checked)." : "LLM draft not used; built-in deterministic draft saved instead.");

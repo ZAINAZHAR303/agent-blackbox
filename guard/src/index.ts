@@ -49,6 +49,7 @@ export {
   draftRuleWithLlm,
   sanitizeLlmRule,
   anthropicCompleter,
+  openAiCompatCompleter,
   DEFAULT_MODEL,
   type Completer,
   type LlmDraftOptions,

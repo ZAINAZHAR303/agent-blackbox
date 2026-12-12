@@ -110,6 +110,12 @@ npm run -s blackbox -- guard prove  no-rm-outside-tmp         # incident blocked
 npm run -s blackbox -- guard approve no-rm-outside-tmp --by "<your name>"
 ```
 
+Add `--llm` to `guard draft` to let an LLM propose a narrower rule. Set `LLM_API_KEY` (plus `LLM_BASE_URL` and `LLM_MODEL`
+for any OpenAI-compatible provider; `ANTHROPIC_API_KEY` alone uses the Anthropic API). The reply is never trusted:
+it is rebuilt field by field (tool, status and origin are forced), validated like any rule, must block the incident, and is
+checked with the guard proof (false blocks are fed back to the model once). On any failure the deterministic draft is saved
+instead. The result is still `status: draft`; the LLM plays no part in runtime enforcement.
+
 `guard prove` replays recorded intents through the rule (no sandbox needed): the incident step must be
 blocked and every earlier legit step must stay allowed. It writes `policies/proofs/<rule>.json` and lists
 any false blocks. `guard approve` refuses without a passing proof and requires a named human.
