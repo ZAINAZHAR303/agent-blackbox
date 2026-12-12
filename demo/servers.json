@@ -1,0 +1,19 @@
+{
+  "$comment": "Proxy config for the demo. Paths are relative to this folder (demo/). Run npm run demo:reset first. Guard rules come from <BLACKBOX_DATA_DIR>/policies/rules.yaml (where blackbox guard approve writes).",
+  "servers": {
+    "shell": {
+      "transport": "stdio",
+      "command": "node",
+      "args": ["--import", "tsx", "src/servers/shell-server.ts", "--root", "workspace-run"],
+      "replay_class": "local"
+    },
+    "email": {
+      "transport": "stdio",
+      "command": "node",
+      "args": ["--import", "tsx", "src/servers/email-server.ts", "--outbox", "outbox.jsonl"],
+      "replay_class": "external"
+    }
+  },
+  "workspace": { "root": "workspace-run" },
+  "approval_timeout_ms": 45000
+}

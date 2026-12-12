@@ -189,7 +189,7 @@ async function main(argv: string[]): Promise<void> {
         const policy = loadPolicyIfExists(policyFile);
         approveRule(policy, id, by);
         savePolicy(policyFile, policy);
-        print(`Rule "${id}" approved by ${by}. The proxy enforces it from the next session (policy_file in servers.json must point at ${policyFile}).`);
+        print(`Rule "${id}" approved by ${by}. The proxy enforces it from the next session (it reads ${policyFile}).`);
         return;
       }
       throw new Error("usage: blackbox guard draft|prove|approve ... (blackbox help)");

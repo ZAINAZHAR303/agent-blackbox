@@ -50,6 +50,26 @@ npm run typecheck
 npm test
 ```
 
+## Run the demo
+
+A cleanup agent works on a small project (`demo/workspace-template`: `data/` must never be deleted,
+`tmp/` is safe to clean). Every tool call goes through the real proxy. Needs a POSIX shell
+(Git Bash on Windows).
+
+```bash
+npm run demo:reset                                   # fresh workspace + demo agent token
+npm run demo -- day1 day2 incident                   # two normal days, then rm -rf ./data
+npm run -s blackbox -- verify --session <incident>   # VERIFIED; edit a record and it names it
+npm run -s blackbox -- guard draft --from "<incident>#<seq of rm -rf ./data>"
+npm run -s blackbox -- guard prove no-rm-outside-tmp # incident blocked, past days still pass
+npm run -s blackbox -- guard approve no-rm-outside-tmp --by "<your name>"
+npm run demo:reset                                   # restore data/ from the template
+npm run demo -- rerun                                # same task: the proxy pauses rm -rf ./data
+npm run -s blackbox -- watch                         # (second terminal) deny it: data/ survives
+```
+
+Session ids are printed by `npm run demo` and saved in `.blackbox/demo-sessions.json`.
+
 ## Record an agent
 
 1. Create a token for the agent (shown once):

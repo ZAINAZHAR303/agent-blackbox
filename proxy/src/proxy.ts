@@ -55,6 +55,8 @@ export interface ProxyOptions {
   approver?: Approver;
   /** Publishes the chain head every N records and at session end (see anchoring.ts). Off when omitted. */
   anchorer?: Anchorer;
+  /** Run the final anchor in a detached process that survives the proxy being killed (stdio mode). */
+  anchorFinalInBackground?: boolean;
 }
 
 export type ShutdownReason = SessionEndRecord["reason"];
@@ -344,7 +346,7 @@ export class BlackBoxProxy {
       }
       this.recorder.close(reason === "error" ? "crashed" : "closed");
       // Publish the final head (session_end) now that it is on disk. The agent has already gone.
-      this.autoAnchor?.final(this.recorder.last);
+      this.autoAnchor?.final(this.recorder.last, { background: this.opts.anchorFinalInBackground ?? false });
       await this.upstream.close();
       await this.server.close().catch(() => undefined);
       log(`session ${this.sessionId} closed (${reason}): ${this.counts.intents} call(s) recorded`);

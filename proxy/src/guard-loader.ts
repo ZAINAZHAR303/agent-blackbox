@@ -1,7 +1,8 @@
 import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import {
   GUARD_FACTORY_EXPORT,
+  paths,
   type CreateGuardEvaluator,
   type GuardEvaluation,
   type GuardEvaluator,
@@ -17,15 +18,18 @@ export const allowAll: GuardEvaluator = {
 };
 
 /**
- * Loads Role B's evaluator for config.policy_file. guard/ must export
- * `createGuardEvaluator` (see contracts/src/policy.ts).
+ * Loads Role B's evaluator (guard/ exports `createGuardEvaluator`, see contracts/src/policy.ts).
+ * Policy file: config.policy_file if set, else <dataDir>/policies/rules.yaml (where
+ * `blackbox guard draft/approve` write). No file means no rules.
  *
- * Fails closed: if a policy file is configured but cannot be loaded, the proxy
+ * Fails closed: if a policy file exists but cannot be loaded or is invalid, the proxy
  * refuses to start rather than silently running without the rules.
  */
-export async function loadGuard(config: LoadedConfig): Promise<GuardEvaluator> {
-  if (!config.policy_file) return allowAll;
-  const file = resolve(config.baseDir, config.policy_file);
+export async function loadGuard(config: LoadedConfig, dataDir?: string): Promise<GuardEvaluator> {
+  // Default: the file `blackbox guard draft/approve` writes, so approved rules just work.
+  const configured = config.policy_file ? resolve(config.baseDir, config.policy_file) : null;
+  const file = configured ?? (dataDir ? join(paths.policiesDir(dataDir), "rules.yaml") : null);
+  if (!file) return allowAll;
   if (!existsSync(file)) {
     log(`no policy file at ${file}; running without rules`);
     return allowAll;
