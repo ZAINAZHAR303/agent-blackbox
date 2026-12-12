@@ -64,7 +64,10 @@ export class SessionRecorder {
   private fd: number | null;
   private nextSeq = 0;
   private recordCount = 0;
+  private lastRecord: BlackBoxRecord | null = null;
   readonly startedAt = new Date().toISOString();
+  /** Called after each record is safely on disk (used for automatic anchoring). Must not throw. */
+  onAppend: ((record: BlackBoxRecord) => void) | null = null;
 
   constructor(
     private readonly dataDir: string,
@@ -102,8 +105,19 @@ export class SessionRecorder {
     fsyncSync(this.fd);
     this.nextSeq += 1;
     this.recordCount += 1;
+    this.lastRecord = record;
     this.writeMeta("active", null);
+    try {
+      this.onAppend?.(record);
+    } catch {
+      /* observers never break recording */
+    }
     return record as R;
+  }
+
+  /** The most recent record written, or null before genesis. */
+  get last(): BlackBoxRecord | null {
+    return this.lastRecord;
   }
 
   /** Content-addressed blob: the file name is the hash of its bytes. Returns that hash. */

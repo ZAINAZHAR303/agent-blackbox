@@ -13,6 +13,7 @@
     }
   },
   "dependencies": {
+    "@abb/anchor": "*",
     "@abb/chain": "*",
     "@abb/contracts": "*",
     "@abb/guard": "*",
