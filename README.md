@@ -45,6 +45,7 @@ Requires Node.js 22+ and Docker (for local replay).
 npm install
 cp .env.example .env
 cp servers.example.json servers.json
+npm run keys
 npm run typecheck
 npm test
 ```
@@ -78,6 +79,69 @@ npm test
    The agent sees every tool as `<server>__<tool>`. Each call is recorded in
    `.blackbox/sessions/<session_id>/records.jsonl` (intent before the call, result after).
    Secrets are masked in storage only; the agent and tools see real values.
+
+## Prove: signing, verify, anchor
+
+Records are signed with an Ed25519 key only the proxy holds (`@abb/chain`). Hash = SHA-256 of the
+RFC 8785 canonical JSON of the record without `hash` and `sig`; each record links to the previous hash.
+
+```
+npm run keys                                        # create the proxy keypair (once)
+npm run -s blackbox -- verify --session s_8f2c      # exit code 1 if anything was tampered with
+npm run -s blackbox -- anchor --session s_8f2c      # commit the chain head to the anchor repo
+```
+
+`verify` names the exact record that was edited (`hash_mismatch`), re-hashed without the key
+(`bad_signature`), deleted (`broken_link` + `seq_gap`), inserted (`duplicate_seq` / `broken_link`) or
+reordered (`seq_out_of_order`), and reports a crash mid-call as `unmatched_intent` (outcome unknown).
+It also checks blobs, the genesis public key against `keys/proxy.ed25519.pub`, and the anchor.
+
+Anchoring (`@abb/anchor`) writes only hashes to `anchors/<session>.jsonl` in a separate Git repo, one
+commit per anchor. Set `ANCHOR_REPO_URL` to publish; leave it empty for a local-only anchor repo
+(`ANCHOR_REPO_DIR`). A full rewrite of the local chain, or cutting off its tail, no longer matches the anchor.
+
+## Guard: from incident to rule
+
+Rules are deterministic YAML (`contracts/policy.schema.json`), evaluated by `@abb/guard`. No LLM decides at runtime.
+
+```
+npm run -s blackbox -- guard draft  --from s_8f2c#27          # draft a rule from the bad step (status: draft)
+npm run -s blackbox -- guard prove  no-rm-outside-tmp         # incident blocked? past sessions still pass?
+npm run -s blackbox -- guard approve no-rm-outside-tmp --by "<your name>"
+```
+
+Add `--llm` to `guard draft` to let an LLM propose a narrower rule. Set `LLM_API_KEY` (plus `LLM_BASE_URL` and `LLM_MODEL`
+for any OpenAI-compatible provider; `ANTHROPIC_API_KEY` alone uses the Anthropic API). The reply is never trusted:
+it is rebuilt field by field (tool, status and origin are forced), validated like any rule, must block the incident, and is
+checked with the guard proof (false blocks are fed back to the model once). On any failure the deterministic draft is saved
+instead. The result is still `status: draft`; the LLM plays no part in runtime enforcement.
+
+`guard prove` replays recorded intents through the rule (no sandbox needed): the incident step must be
+blocked and every earlier legit step must stay allowed. It writes `policies/proofs/<rule>.json` and lists
+any false blocks. `guard approve` refuses without a passing proof and requires a named human.
+Path checks fail closed: `./tmp/../data`, `$HOME`, `~`, globs and commands with no path operands never count as "under ./tmp".
+
+## Guard: live enforcement and human approval
+
+Set `policy_file` in `servers.json` to the rules file (`.blackbox/policies/rules.yaml`, where
+`guard draft/approve` write). Only `approved` rules are enforced, from the next session on.
+Before every call the proxy asks the rules:
+
+- `deny`: the call is never forwarded; the agent gets a "Blocked by Agent Black Box" tool error.
+- `require_approval`: the call pauses until a human answers in a second terminal:
+
+  ```bash
+  npm run -s blackbox -- watch          # y/n prompt for each paused call
+  npm run -s blackbox -- approvals      # or list them…
+  npm run -s blackbox -- approve <id>   # …and answer one by one
+  npm run -s blackbox -- deny <id> --reason "production data"
+  ```
+
+  No answer within `approval_timeout_ms` (default 45 s) means blocked.
+
+Every decision is in the log: the intent carries the rule and decision, an `approval` record
+names who decided, and a `blocked` result shows the call never ran. Rule errors fail closed.
+Keep `BLACKBOX_DATA_DIR` outside the agent's workspace so the agent cannot approve itself.
 
 ## Team workflow
 

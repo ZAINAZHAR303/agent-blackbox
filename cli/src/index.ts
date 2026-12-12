@@ -3,11 +3,20 @@
  * @abb/cli: the `blackbox` command.
  * Owner: A (commands from every role are wired in here).
  *
- * Done:  token, agents, revoke, proxy
- * To do: keys (B), verify (B), replay (C), guard draft|prove|approve (B)
+ * Done:  token, agents, revoke, proxy, approvals, approve, deny, watch (A);
+ *        keys, verify, anchor, guard draft|prove|approve (B)
+ * To do: replay (C)
  */
-import { dataDir } from "@abb/contracts";
+import { join } from "node:path";
+import { dataDir, paths } from "@abb/contracts";
 import { createToken, exitWithError, listAgents, revokeAgent, runStdioProxy } from "@abb/proxy";
+import { readRecords, verifySession, writeKeypair } from "@abb/chain";
+import { anchorConfigFromEnv, anchorLookup, anchorSession } from "@abb/anchor";
+import {
+  approvalBlocker, approveRule, draftRuleFromIntent, draftRuleWithLlm, formatProof, loadPolicyIfExists, proveRule,
+  savePolicy, writeGuardProof,
+} from "@abb/guard";
+import { answer, listApprovals, watchApprovals } from "./approvals-cli.js";
 
 const HELP = `blackbox: a flight recorder for AI agents
 
@@ -17,10 +26,33 @@ Usage:
   blackbox revoke <agent_id>             Remove every token of an agent
   blackbox proxy [--config servers.json] Run the recording proxy over stdio
                                          (the agent launches this; needs BLACKBOX_TOKEN)
+  blackbox keys [--force]                Create the proxy's Ed25519 signing keypair
+  blackbox verify --session <id> [--json]
+                                         Check hashes, signatures, links and the anchor.
+                                         Exit code 1 if anything was tampered with.
+  blackbox anchor --session <id>         Commit the session's chain head to the anchor repo
+  blackbox guard draft --from <session>#<seq> [--llm] [--model <id>]
+                                         Draft a rule from a bad step (saved as status: draft).
+                                         --llm asks an LLM for a narrower draft (needs LLM_API_KEY, see below);
+                                         it is validated, proof-checked, and falls back to the built-in draft.
+  blackbox guard prove <rule_id>         Incident must be blocked, past sessions must still pass
+  blackbox guard approve <rule_id> --by <name> [--force]
+                                         Make a proven rule live. Needs a named human.
+
+Human approval (for rules with action: require_approval):
+  blackbox watch                         Prompt y/n for each paused call as it arrives
+  blackbox approvals                     List calls waiting for approval
+  blackbox approve <id> [--reason "..."] Let a paused call run
+  blackbox deny <id> [--reason "..."]    Block a paused call
 
 Environment:
   BLACKBOX_DATA_DIR   where sessions, blobs and tokens live (default ./.blackbox)
   BLACKBOX_TOKEN      the agent's token, for "blackbox proxy"
+  ANCHOR_REPO_URL     public Git repo that receives chain heads (empty: local-only anchor repo)
+  LLM_API_KEY         only for "guard draft --llm" (ANTHROPIC_API_KEY also works)
+  LLM_BASE_URL        OpenAI-compatible endpoint, e.g. https://api.groq.com/openai/v1 (empty: Anthropic API)
+  LLM_MODEL           model id; required with LLM_BASE_URL (default for Anthropic: claude-sonnet-5-5)
+  ANCHOR_REPO_DIR     local clone of it (default <data dir>/anchor-repo)
 `;
 
 function flag(args: string[], name: string): string | undefined {
@@ -56,6 +88,18 @@ async function main(argv: string[]): Promise<void> {
       print(`Removed ${revokeAgent(root, agentId)} token(s) for "${agentId}".`);
       return;
     }
+    case "approvals":
+      listApprovals(root);
+      return;
+    case "approve":
+      answer(root, args[0], "approved", flag(args, "--reason"));
+      return;
+    case "deny":
+      answer(root, args[0], "denied", flag(args, "--reason"));
+      return;
+    case "watch":
+      await watchApprovals(root);
+      return;
     case "proxy":
       await runStdioProxy({
         configPath: flag(args, "--config") ?? "servers.json",
@@ -63,6 +107,93 @@ async function main(argv: string[]): Promise<void> {
         token: process.env.BLACKBOX_TOKEN,
       });
       return;
+    case "keys": {
+      const kp = writeKeypair(root, { force: args.includes("--force") });
+      print(`Created proxy keypair in ${paths.keysDir(root)}\nPublic key: ${kp.publicKeyString}`);
+      print("The .key file is PRIVATE: never commit it or mount it into a sandbox.");
+      return;
+    }
+    case "verify": {
+      const sessionId = flag(args, "--session");
+      if (!sessionId) throw new Error("usage: blackbox verify --session <session_id> [--json]");
+      const report = verifySession({ dataDir: root, sessionId, anchor: anchorLookup(anchorConfigFromEnv(process.env, root)) });
+      if (args.includes("--json")) print(JSON.stringify(report, null, 2));
+      else {
+        print(`Session ${sessionId}: ${report.ok ? "VERIFIED" : "TAMPERED OR INVALID"} (${report.records_checked} records, anchor: ${report.anchor.status})`);
+        for (const i of report.issues) print(`  [${i.kind}] ${i.seq === null ? "-" : `#${i.seq}`}  ${i.detail}`);
+      }
+      if (!report.ok) process.exitCode = 1;
+      return;
+    }
+    case "anchor": {
+      const sessionId = flag(args, "--session");
+      if (!sessionId) throw new Error("usage: blackbox anchor --session <session_id>");
+      const cfg = anchorConfigFromEnv(process.env, root);
+      if (!cfg) throw new Error("no anchor repo configured: set ANCHOR_REPO_DIR (and ANCHOR_REPO_URL to publish)");
+      const r = anchorSession(cfg, root, sessionId);
+      print(`Anchored ${sessionId} seq ${r.seq} (${r.head_hash}) in commit ${r.ref}${r.pushed ? " and pushed" : " (local only)"}.`);
+      if (r.warning) print(`warning: ${r.warning}`);
+      return;
+    }
+    case "guard": {
+      const [sub, ...rest] = args;
+      const policyFile = join(paths.policiesDir(root), "rules.yaml");
+      if (sub === "draft") {
+        const from = flag(rest, "--from");
+        const m = from ? /^(.+)#(\d+)$/.exec(from) : null;
+        if (!m) throw new Error("usage: blackbox guard draft --from <session_id>#<seq>");
+        const [, sessionId, seqText] = m as unknown as [string, string, string];
+        const intent = readRecords(root, sessionId).find((r) => r.type === "intent" && r.seq === Number(seqText));
+        if (!intent || intent.type !== "intent") throw new Error(`${from} is not a tool call (intent record)`);
+        const policy = loadPolicyIfExists(policyFile);
+        let rule;
+        if (rest.includes("--llm")) {
+          const r = await draftRuleWithLlm(intent, {
+            existing: policy,
+            dataDir: root,
+            apiKey: process.env.LLM_API_KEY ?? process.env.ANTHROPIC_API_KEY,
+            baseUrl: process.env.LLM_BASE_URL || undefined,
+            model: flag(rest, "--model") ?? process.env.LLM_MODEL ?? process.env.BLACKBOX_LLM_MODEL,
+          });
+          rule = r.rule;
+          print(r.source === "llm" ? "Draft written by the LLM (validated and proof-checked)." : "LLM draft not used; built-in deterministic draft saved instead.");
+          for (const n of r.notes) print(`  note: ${n}`);
+        } else {
+          rule = draftRuleFromIntent(intent, policy);
+        }
+        policy.rules.push(rule);
+        savePolicy(policyFile, policy);
+        print(`Drafted rule "${rule.id}" in ${policyFile} (status: draft, not enforced yet).`);
+        print(`Edit it if needed, then: blackbox guard prove ${rule.id}`);
+        return;
+      }
+      if (sub === "prove") {
+        const id = rest[0];
+        if (!id) throw new Error("usage: blackbox guard prove <rule_id>");
+        const rule = loadPolicyIfExists(policyFile).rules.find((r) => r.id === id);
+        const m = rule?.origin ? /^(.+)#(\d+)$/.exec(rule.origin) : null;
+        if (!rule) throw new Error(`no rule "${id}" in ${policyFile}`);
+        if (!m) throw new Error(`rule "${id}" has no origin (<session_id>#<seq>): the proof needs the incident it must stop`);
+        const report = proveRule({ dataDir: root, rule, incident: { session_id: m[1] as string, seq: Number(m[2]) } });
+        writeGuardProof(root, report);
+        print(formatProof(report));
+        if (!report.passed) process.exitCode = 1;
+        return;
+      }
+      if (sub === "approve") {
+        const id = rest[0];
+        const by = flag(rest, "--by");
+        if (!id || !by) throw new Error("usage: blackbox guard approve <rule_id> --by <your name> [--force]");
+        const blocker = approvalBlocker(root, id);
+        if (blocker && !rest.includes("--force")) throw new Error(`${blocker}. (--force skips the proof; do not.)`);
+        const policy = loadPolicyIfExists(policyFile);
+        approveRule(policy, id, by);
+        savePolicy(policyFile, policy);
+        print(`Rule "${id}" approved by ${by}. The proxy enforces it from the next session (policy_file in servers.json must point at ${policyFile}).`);
+        return;
+      }
+      throw new Error("usage: blackbox guard draft|prove|approve ... (blackbox help)");
+    }
     case undefined:
     case "help":
     case "--help":

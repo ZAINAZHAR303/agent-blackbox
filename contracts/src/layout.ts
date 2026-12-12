@@ -35,7 +35,16 @@ export const paths = {
   replaysDir: (root: string) => join(root, "replays"),
   replayReportFile: (root: string, replayId: string) => join(root, "replays", replayId, "report.json"),
   guardProofFile: (root: string, ruleId: string) => join(root, "policies", "proofs", `${ruleId}.json`),
+  /** Pending human approvals. Keep BLACKBOX_DATA_DIR outside the agent's workspace so it cannot approve itself. */
+  approvalsDir: (root: string) => join(root, "approvals"),
+  approvalRequestFile: (root: string, id: string) => join(root, "approvals", `${id}.request.json`),
+  approvalDecisionFile: (root: string, id: string) => join(root, "approvals", `${id}.decision.json`),
 };
+
+/** Approval id: "<session_id>-<intent_seq>". */
+export function approvalId(sessionId: string, intentSeq: number): string {
+  return `${sessionId}-${intentSeq}`;
+}
 
 /** Session metadata cached in meta.json. */
 export interface SessionMeta {

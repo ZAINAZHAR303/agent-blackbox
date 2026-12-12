@@ -16,6 +16,8 @@
  *  4. If none trigger, the decision is "allow" with rule_id null.
  */
 
+import type { Hash } from "./record.js";
+
 export type RuleAction = "deny" | "require_approval";
 export type RuleStatus = "draft" | "approved" | "disabled";
 
@@ -62,4 +64,67 @@ export interface GuardEvaluation {
   rule_id: string | null;
   /** Every rule that triggered, for the UI and guard proof. */
   triggered: string[];
+}
+
+// ------------------------------------------------- proxy <-> guard (A <-> B) ---
+
+/** One call as the proxy hands it to the evaluator. `args` are the ORIGINAL (unredacted) values. */
+export interface GuardCall {
+  server: string;
+  tool: string;
+  args: Record<string, unknown>;
+  agent_id: string;
+  session_id: string;
+  /** ISO timestamp of the call, for rate limits. */
+  ts: string;
+}
+
+/**
+ * Implemented by Role B in guard/. The proxy calls evaluate() before forwarding every call.
+ * Must be synchronous, deterministic and side-effect free (except rate-limit counters).
+ */
+export interface GuardEvaluator {
+  /** Hash of the loaded policy file, sealed in the genesis record. null when no policy. */
+  readonly policyHash: Hash | null;
+  /** Loaded rules (all statuses), so the proxy can show a rule's description. */
+  readonly rules: Rule[];
+  evaluate(call: GuardCall): GuardEvaluation;
+}
+
+/**
+ * guard/ exports a function with this name and shape; the proxy loads it at startup.
+ *   export const createGuardEvaluator: CreateGuardEvaluator = (policyFile) => { ... }
+ */
+export type CreateGuardEvaluator = (policyFile: string) => GuardEvaluator | Promise<GuardEvaluator>;
+export const GUARD_FACTORY_EXPORT = "createGuardEvaluator";
+
+// ------------------------------------------------------------- approvals ---
+
+/**
+ * A paused require_approval call, written by the proxy to
+ * approvals/<session_id>-<intent_seq>.request.json (see layout.ts).
+ */
+export interface ApprovalRequest {
+  /** "<session_id>-<intent_seq>": what a human types in `blackbox approve <id>`. */
+  id: string;
+  session_id: string;
+  agent_id: string;
+  intent_seq: number;
+  server: string;
+  tool: string;
+  /** REDACTED args, safe to display. */
+  args: Record<string, unknown>;
+  rule_id: string;
+  rule_description: string | null;
+  requested_at: string;
+  expires_at: string;
+}
+
+/** A human's answer, written next to the request as <id>.decision.json. */
+export interface ApprovalDecision {
+  decision: "approved" | "denied";
+  /** e.g. "cli:alice", "ui:bob" */
+  decided_by: string;
+  reason: string | null;
+  decided_at: string;
 }

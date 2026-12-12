@@ -13,6 +13,8 @@
     }
   },
   "dependencies": {
-    "@abb/contracts": "*"
+    "@abb/contracts": "*",
+    "yaml": "^2.9.1",
+    "@abb/chain": "*"
   }
 }

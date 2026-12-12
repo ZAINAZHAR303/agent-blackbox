@@ -28,6 +28,8 @@ export interface ProxyConfig {
   policy_file?: string;
   /** Per-call timeout for upstream tools. Default 60 s. */
   call_timeout_ms?: number;
+  /** How long a require_approval call waits for a human. Default 45 s (MCP clients often time out at 60 s). */
+  approval_timeout_ms?: number;
 }
 
 export interface LoadedConfig extends ProxyConfig {

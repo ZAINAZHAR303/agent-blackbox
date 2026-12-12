@@ -1,6 +1,6 @@
 import { closeSync, fsyncSync, mkdirSync, openSync, writeFileSync, writeSync, existsSync } from "node:fs";
 import { dirname } from "node:path";
-import { createHash } from "node:crypto";
+import { canonicalJson, hashJson, sha256 } from "@abb/chain";
 import {
   GENESIS_PREV_HASH,
   paths,
@@ -11,25 +11,13 @@ import {
 } from "@abb/contracts";
 
 /**
- * TEMPORARY hashing for Step 1. Role B's chain library (RFC 8785 canonical JSON +
- * Ed25519) replaces `TempChain` in Step 2 through the `ChainSink` interface below.
- * Until then records are hash-linked but NOT signed (sig = "ed25519:UNSIGNED").
+ * One hashing scheme for the whole project: Role B's RFC 8785 canonical JSON + SHA-256.
+ * Used for args_hash, result_hash, blobs and tool definition seals as well as records.
  */
-export function tempCanonicalJson(value: unknown): string {
-  if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
-  if (Array.isArray(value)) return `[${value.map(tempCanonicalJson).join(",")}]`;
-  const obj = value as Record<string, unknown>;
-  const keys = Object.keys(obj).filter((k) => obj[k] !== undefined).sort();
-  return `{${keys.map((k) => `${JSON.stringify(k)}:${tempCanonicalJson(obj[k])}`).join(",")}}`;
-}
+export { canonicalJson, hashJson, sha256 };
 
-export function sha256(data: string | Uint8Array): Hash {
-  return `sha256:${createHash("sha256").update(data).digest("hex")}`;
-}
-
-export function hashJson(value: unknown): Hash {
-  return sha256(tempCanonicalJson(value));
-}
+/** @deprecated Use canonicalJson. Kept so older imports keep working. */
+export const tempCanonicalJson = canonicalJson;
 
 /** The fields a caller provides; the recorder adds v, seq, ts, ids and the chain adds hashes. */
 export type RecordFields<R extends BlackBoxRecord> = R extends BlackBoxRecord
@@ -47,6 +35,10 @@ export interface ChainSink {
   readonly publicKey: string;
 }
 
+/**
+ * Hash-linked but UNSIGNED chain. Only for tests and tooling that do not need signatures;
+ * the real proxy (run.ts) always uses ChainWriter from @abb/chain.
+ */
 export class TempChain implements ChainSink {
   head: Hash = GENESIS_PREV_HASH;
   readonly publicKey = "ed25519:UNSIGNED";
@@ -59,7 +51,7 @@ export class TempChain implements ChainSink {
   }
 
   serialize(record: BlackBoxRecord): string {
-    return tempCanonicalJson(record);
+    return canonicalJson(record);
   }
 }
 
