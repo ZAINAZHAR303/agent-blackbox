@@ -4,10 +4,44 @@
  *
  * YAML rule parser and deterministic evaluator (used live by the proxy) plus the guard proof runner.
  *
- * Build list:
- *  - [ ] loadPolicy(file): PolicyFile (validate against contracts/policy.schema.json)
- *  - [ ] evaluate(policy, call): GuardEvaluation
- *  - [ ] proveRule(rule, incidentRef, sessions): GuardProofReport (history checked WITHOUT a sandbox)
+ *   const policy = loadPolicyIfExists(join(dataDir, "policies", "rules.yaml"));
+ *   const guard = new Evaluator(policy);                 // one per session
+ *   const { decision, rule_id } = guard.evaluate({ server, tool, args });
  */
-
 export const PACKAGE = "@abb/guard";
+
+export {
+  PolicyError,
+  compilePattern,
+  validatePolicy,
+  parsePolicy,
+  loadPolicy,
+  loadPolicyIfExists,
+  policyFileHash,
+  serializePolicy,
+  savePolicy,
+  approveRule,
+} from "./policy.js";
+export {
+  Evaluator,
+  evaluate,
+  toolMatches,
+  getArg,
+  collectPaths,
+  pathsUnder,
+  shellSegments,
+  ruleTriggersStatically,
+  type GuardCall,
+  type EvaluateOptions,
+} from "./evaluate.js";
+export {
+  proveRule,
+  listSessionIds,
+  intentToCall,
+  writeGuardProof,
+  readGuardProof,
+  formatProof,
+  approvalBlocker,
+  type ProveOptions,
+} from "./proof.js";
+export { draftRuleFromIntent } from "./draft.js";

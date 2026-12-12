@@ -1,3 +1,4 @@
+import { ChainWriter } from "@abb/chain";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { loadConfig } from "./config.js";
 import { BlackBoxProxy } from "./proxy.js";
@@ -28,7 +29,8 @@ export async function runStdioProxy(opts: RunProxyOptions): Promise<void> {
   }
 
   const config = loadConfig(opts.configPath);
-  const proxy = new BlackBoxProxy({ config, dataDir: opts.dataDir, agentId });
+  // Signed chain: creates the Ed25519 key on first use (see `blackbox keys`).
+  const proxy = new BlackBoxProxy({ config, dataDir: opts.dataDir, agentId, chain: ChainWriter.forDataDir(opts.dataDir) });
   await proxy.start();
 
   const stop = (reason: "proxy_shutdown" | "client_closed") => {
