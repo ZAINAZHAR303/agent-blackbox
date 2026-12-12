@@ -100,6 +100,11 @@ Anchoring (`@abb/anchor`) writes only hashes to `anchors/<session>.jsonl` in a s
 commit per anchor. Set `ANCHOR_REPO_URL` to publish; leave it empty for a local-only anchor repo
 (`ANCHOR_REPO_DIR`). A full rewrite of the local chain, or cutting off its tail, no longer matches the anchor.
 
+**Automatic anchoring:** when `ANCHOR_REPO_URL` or `ANCHOR_REPO_DIR` is set, the proxy anchors on its own,
+every `ANCHOR_EVERY_N` records (default 50) and once more at session end, so nobody has to remember
+`blackbox anchor`. It runs after the current tool call has been answered, and a failure (no git, no network)
+is logged without affecting the session.
+
 ## Guard: from incident to rule
 
 Rules are deterministic YAML (`contracts/policy.schema.json`), evaluated by `@abb/guard`. No LLM decides at runtime.

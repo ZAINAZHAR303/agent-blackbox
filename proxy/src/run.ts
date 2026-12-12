@@ -4,6 +4,7 @@ import { loadConfig } from "./config.js";
 import { BlackBoxProxy } from "./proxy.js";
 import { resolveToken } from "./tokens.js";
 import { loadGuard } from "./guard-loader.js";
+import { anchorerFromEnv } from "./anchoring.js";
 import { log } from "./log.js";
 
 export interface RunProxyOptions {
@@ -33,7 +34,10 @@ export async function runStdioProxy(opts: RunProxyOptions): Promise<void> {
   const guard = await loadGuard(config);
   // Signed chain: creates the Ed25519 key on first use (see `blackbox keys`).
   const chain = ChainWriter.forDataDir(opts.dataDir);
-  const proxy = new BlackBoxProxy({ config, dataDir: opts.dataDir, agentId, guard, chain });
+  // Automatic anchoring, when ANCHOR_REPO_URL or ANCHOR_REPO_DIR is set.
+  const anchorer = anchorerFromEnv(process.env, opts.dataDir);
+  if (anchorer) log(`anchoring the chain head every ${anchorer.everyN} records and at session end`);
+  const proxy = new BlackBoxProxy({ config, dataDir: opts.dataDir, agentId, guard, chain, ...(anchorer ? { anchorer } : {}) });
   await proxy.start();
 
   const stop = (reason: "proxy_shutdown" | "client_closed") => {

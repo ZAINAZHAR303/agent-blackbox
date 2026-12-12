@@ -13,7 +13,7 @@
  *  - [x] Step 2: B's signed chain (ChainWriter) via ChainSink
  *  - [x] Step 3: guard evaluation before forwarding (deny / require_approval), file-based approvals
  *  - [x] Step 3: B's evaluator via guard's createGuardEvaluator export
- *  - [ ] Step 4: anchor the chain head automatically at session end / every N records
+ *  - [x] Step 4: anchor the chain head automatically at session end / every N records
  */
 export { BlackBoxProxy, previewOf, PROXY_SERVER_INFO, type ProxyOptions, type ShutdownReason } from "./proxy.js";
 export { loadConfig, parseConfig, replayClassFor, type LoadedConfig, type ProxyConfig, type ServerConfig } from "./config.js";
@@ -33,3 +33,11 @@ export {
   type ApprovalOutcome,
   type Approver,
 } from "./approvals.js";
+export {
+  AutoAnchor,
+  anchorerFromEnv,
+  type AnchorAttempt,
+  type AnchorHeadInput,
+  type AnchorOutcome,
+  type Anchorer,
+} from "./anchoring.js";

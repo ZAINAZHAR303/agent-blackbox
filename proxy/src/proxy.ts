@@ -29,6 +29,7 @@ import { redact } from "./redact.js";
 import { SnapshotTooLargeError, snapshotWorkspace } from "./snapshot.js";
 import { FileApprover, type ApprovalOutcome, type Approver } from "./approvals.js";
 import { allowAll } from "./guard-loader.js";
+import { AutoAnchor, type AnchorAttempt, type Anchorer } from "./anchoring.js";
 import { log } from "./log.js";
 
 export const PROXY_SERVER_INFO = { name: "agent-black-box", version: "0.1.0" };
@@ -52,6 +53,8 @@ export interface ProxyOptions {
   guard?: GuardEvaluator;
   /** How a human answers require_approval. Defaults to file-based approvals in dataDir. */
   approver?: Approver;
+  /** Publishes the chain head every N records and at session end (see anchoring.ts). Off when omitted. */
+  anchorer?: Anchorer;
 }
 
 export type ShutdownReason = SessionEndRecord["reason"];
@@ -72,6 +75,7 @@ export class BlackBoxProxy {
   private readonly approver: Approver;
   /** Aborts pending approvals when the session ends. */
   private readonly lifetime = new AbortController();
+  private readonly autoAnchor: AutoAnchor | null;
   private snapshotBlob: Hash | null = null;
   private genesisWritten = false;
   private shuttingDown: Promise<void> | null = null;
@@ -83,7 +87,12 @@ export class BlackBoxProxy {
     this.chain = opts.chain ?? new TempChain();
     this.guard = opts.guard ?? allowAll;
     this.approver = opts.approver ?? new FileApprover(opts.dataDir);
+    this.autoAnchor = opts.anchorer ? new AutoAnchor(opts.anchorer) : null;
     this.recorder = new SessionRecorder(opts.dataDir, this.sessionId, opts.agentId, this.chain);
+    if (this.autoAnchor) {
+      const auto = this.autoAnchor;
+      this.recorder.onAppend = (record) => auto.onRecord(record);
+    }
     this.server = new Server(PROXY_SERVER_INFO, { capabilities: { tools: { listChanged: false } } });
 
     this.server.oninitialized = () => this.ensureGenesis();
@@ -91,6 +100,11 @@ export class BlackBoxProxy {
     this.server.setRequestHandler(CallToolRequestSchema, async (request, extra) =>
       this.handleCall(request.params.name, request.params.arguments ?? {}, extra.requestId),
     );
+  }
+
+  /** Every anchor attempt this session (empty when anchoring is off). */
+  get anchorAttempts(): readonly AnchorAttempt[] {
+    return this.autoAnchor?.attempts ?? [];
   }
 
   /** Snapshots the workspace, then starts every upstream server. Call before connect(). */
@@ -329,6 +343,8 @@ export class BlackBoxProxy {
         this.recorder.append<SessionEndRecord>({ type: "session_end", reason, counts: { ...this.counts } });
       }
       this.recorder.close(reason === "error" ? "crashed" : "closed");
+      // Publish the final head (session_end) now that it is on disk. The agent has already gone.
+      this.autoAnchor?.final(this.recorder.last);
       await this.upstream.close();
       await this.server.close().catch(() => undefined);
       log(`session ${this.sessionId} closed (${reason}): ${this.counts.intents} call(s) recorded`);
