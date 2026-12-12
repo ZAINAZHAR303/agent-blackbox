@@ -13,8 +13,9 @@ coverage/
 .blackbox/
 *.ed25519.key
 
-# Demo workspaces created at runtime
+# Demo workspaces and outputs created at runtime
 demo/workspace-run*/
+demo/outbox.jsonl
 
 # OS / editor
 .DS_Store

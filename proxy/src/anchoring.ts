@@ -1,3 +1,5 @@
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import type { BlackBoxRecord, Hash } from "@abb/contracts";
 import { anchorConfigFromEnv, anchorEveryN, anchorHead } from "@abb/anchor";
 import { log } from "./log.js";
@@ -29,11 +31,16 @@ export interface AnchorOutcome {
 export interface Anchorer {
   readonly everyN: number;
   anchor(head: AnchorHeadInput): AnchorOutcome;
+  /**
+   * Optional: hand the FINAL anchor to a background process that outlives the proxy.
+   * MCP clients kill the proxy ~2 s after disconnecting, and a push can take longer.
+   */
+  anchorInBackground?(head: AnchorHeadInput): void;
 }
 
 export interface AnchorAttempt {
   seq: number;
-  kind: "periodic" | "final";
+  kind: "periodic" | "final" | "final-background";
   ok: boolean;
   ref: string | null;
   pushed: boolean;
@@ -51,6 +58,18 @@ export function anchorerFromEnv(env: NodeJS.ProcessEnv, dataDir: string): Anchor
   return {
     everyN: anchorEveryN(env),
     anchor: (head) => anchorHead(cfg, { sessionId: head.sessionId, seq: head.seq, hash: head.hash }),
+    anchorInBackground: (head) => {
+      // Same runtime flags as this process (e.g. --import tsx in development), detached so it survives us.
+      const ext = import.meta.url.endsWith(".ts") ? ".ts" : ".js";
+      const script = fileURLToPath(new URL(`./anchor-final${ext}`, import.meta.url));
+      const child = spawn(process.execPath, [...process.execArgv, script, dataDir, head.sessionId], {
+        detached: true,
+        stdio: ["ignore", "ignore", "inherit"],
+        env,
+        windowsHide: true,
+      });
+      child.unref();
+    },
   };
 }
 
@@ -80,11 +99,24 @@ export class AutoAnchor {
    * run yet (the final head covers them) and anchors the last record unless that exact
    * record was already anchored.
    */
-  final(record: BlackBoxRecord | null): void {
+  final(record: BlackBoxRecord | null, opts: { background?: boolean } = {}): void {
     for (const handle of this.pending) clearImmediate(handle);
     this.pending.clear();
     if (!record || record.seq === this.lastDoneSeq) return;
     this.lastScheduledSeq = record.seq;
+    if (opts.background && this.anchorer.anchorInBackground) {
+      this.lastDoneSeq = record.seq;
+      try {
+        this.anchorer.anchorInBackground({ sessionId: record.session_id, seq: record.seq, hash: record.hash });
+        this.attempts.push({ seq: record.seq, kind: "final-background", ok: true, ref: null, pushed: false, message: null });
+        log(`final anchor of ${record.session_id} (seq ${record.seq}) handed to a background process`);
+      } catch (err) {
+        const message = (err as Error).message;
+        this.attempts.push({ seq: record.seq, kind: "final-background", ok: false, ref: null, pushed: false, message });
+        log(`could not start the background anchor (the session is unaffected): ${message}`);
+      }
+      return;
+    }
     this.run(record, "final");
   }
 

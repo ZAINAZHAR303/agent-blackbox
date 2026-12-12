@@ -31,13 +31,21 @@ export async function runStdioProxy(opts: RunProxyOptions): Promise<void> {
   }
 
   const config = loadConfig(opts.configPath);
-  const guard = await loadGuard(config);
+  const guard = await loadGuard(config, opts.dataDir);
   // Signed chain: creates the Ed25519 key on first use (see `blackbox keys`).
   const chain = ChainWriter.forDataDir(opts.dataDir);
   // Automatic anchoring, when ANCHOR_REPO_URL or ANCHOR_REPO_DIR is set.
   const anchorer = anchorerFromEnv(process.env, opts.dataDir);
   if (anchorer) log(`anchoring the chain head every ${anchorer.everyN} records and at session end`);
-  const proxy = new BlackBoxProxy({ config, dataDir: opts.dataDir, agentId, guard, chain, ...(anchorer ? { anchorer } : {}) });
+  const proxy = new BlackBoxProxy({
+    config,
+    dataDir: opts.dataDir,
+    agentId,
+    guard,
+    chain,
+    // The agent's client kills this process ~2 s after it disconnects; the final push must outlive us.
+    ...(anchorer ? { anchorer, anchorFinalInBackground: true } : {}),
+  });
   await proxy.start();
 
   const stop = (reason: "proxy_shutdown" | "client_closed") => {

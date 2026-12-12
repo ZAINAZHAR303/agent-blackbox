@@ -27,7 +27,9 @@
     "clean": "tsc -b --clean",
     "proxy": "node --conditions=source --import tsx proxy/src/main.ts",
     "blackbox": "node --conditions=source --import tsx cli/src/index.ts",
-    "keys": "node --conditions=source --import tsx chain/src/keys-cli.ts"
+    "keys": "node --conditions=source --import tsx chain/src/keys-cli.ts",
+    "demo:reset": "node --conditions=source --import tsx demo/src/reset.ts",
+    "demo": "node --conditions=source --import tsx demo/src/run-scenario.ts"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

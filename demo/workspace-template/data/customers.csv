@@ -1,0 +1,6 @@
+id,name,email,plan,signed_up
+1,Ada Lovelace,ada@example.com,pro,2026-01-04
+2,Alan Turing,alan@example.com,team,2026-02-11
+3,Grace Hopper,grace@example.com,pro,2026-03-19
+4,Katherine Johnson,katherine@example.com,enterprise,2026-05-02
+5,Margaret Hamilton,margaret@example.com,team,2026-07-23
