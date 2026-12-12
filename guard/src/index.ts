@@ -45,3 +45,12 @@ export {
   type ProveOptions,
 } from "./proof.js";
 export { draftRuleFromIntent } from "./draft.js";
+export {
+  draftRuleWithLlm,
+  sanitizeLlmRule,
+  anthropicCompleter,
+  DEFAULT_MODEL,
+  type Completer,
+  type LlmDraftOptions,
+  type LlmDraftResult,
+} from "./draft-llm.js";

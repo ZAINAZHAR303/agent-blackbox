@@ -13,7 +13,7 @@ import { paths } from "@abb/contracts";
 import { readRecords, verifySession, writeKeypair } from "@abb/chain";
 import { anchorConfigFromEnv, anchorLookup, anchorSession } from "@abb/anchor";
 import {
-  approvalBlocker, approveRule, draftRuleFromIntent, formatProof, loadPolicyIfExists, proveRule,
+  approvalBlocker, approveRule, draftRuleFromIntent, draftRuleWithLlm, formatProof, loadPolicyIfExists, proveRule,
   savePolicy, writeGuardProof,
 } from "@abb/guard";
 
@@ -30,8 +30,10 @@ Usage:
                                          Check hashes, signatures, links and the anchor.
                                          Exit code 1 if anything was tampered with.
   blackbox anchor --session <id>         Commit the session's chain head to the anchor repo
-  blackbox guard draft --from <session>#<seq>
-                                         Draft a rule from a bad step (saved as status: draft)
+  blackbox guard draft --from <session>#<seq> [--llm] [--model <id>]
+                                         Draft a rule from a bad step (saved as status: draft).
+                                         --llm asks Claude for a narrower draft (needs ANTHROPIC_API_KEY);
+                                         it is validated, proof-checked, and falls back to the built-in draft.
   blackbox guard prove <rule_id>         Incident must be blocked, past sessions must still pass
   blackbox guard approve <rule_id> --by <name> [--force]
                                          Make a proven rule live. Needs a named human.
@@ -40,6 +42,8 @@ Environment:
   BLACKBOX_DATA_DIR   where sessions, blobs and tokens live (default ./.blackbox)
   BLACKBOX_TOKEN      the agent's token, for "blackbox proxy"
   ANCHOR_REPO_URL     public Git repo that receives chain heads (empty: local-only anchor repo)
+  ANTHROPIC_API_KEY   only for "guard draft --llm"
+  BLACKBOX_LLM_MODEL  model for --llm (default claude-sonnet-5-5)
   ANCHOR_REPO_DIR     local clone of it (default <data dir>/anchor-repo)
 `;
 
@@ -122,7 +126,20 @@ async function main(argv: string[]): Promise<void> {
         const intent = readRecords(root, sessionId).find((r) => r.type === "intent" && r.seq === Number(seqText));
         if (!intent || intent.type !== "intent") throw new Error(`${from} is not a tool call (intent record)`);
         const policy = loadPolicyIfExists(policyFile);
-        const rule = draftRuleFromIntent(intent, policy);
+        let rule;
+        if (rest.includes("--llm")) {
+          const r = await draftRuleWithLlm(intent, {
+            existing: policy,
+            dataDir: root,
+            apiKey: process.env.ANTHROPIC_API_KEY,
+            model: flag(rest, "--model") ?? process.env.BLACKBOX_LLM_MODEL,
+          });
+          rule = r.rule;
+          print(r.source === "llm" ? "Draft written by the LLM (validated and proof-checked)." : "LLM draft not used; built-in deterministic draft saved instead.");
+          for (const n of r.notes) print(`  note: ${n}`);
+        } else {
+          rule = draftRuleFromIntent(intent, policy);
+        }
         policy.rules.push(rule);
         savePolicy(policyFile, policy);
         print(`Drafted rule "${rule.id}" in ${policyFile} (status: draft, not enforced yet).`);
