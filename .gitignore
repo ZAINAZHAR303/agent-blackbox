@@ -22,3 +22,4 @@ demo/outbox.jsonl
 Thumbs.db
 .vscode/
 .idea/
+/site/

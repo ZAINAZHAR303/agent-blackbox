@@ -4,8 +4,23 @@
   "private": true,
   "license": "MIT",
   "type": "module",
-  "description": "Timeline UI (React). Role D scaffolds it with Vite.",
+  "description": "Timeline UI: sessions, step timeline, integrity badge, replay, guard proposals and human approvals. No build step: a small Node API plus a static page.",
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "public"
+  ],
   "dependencies": {
-    "@abb/contracts": "*"
+    "@abb/chain": "*",
+    "@abb/contracts": "*",
+    "@abb/guard": "*",
+    "@abb/mcp-server": "*",
+    "@abb/proxy": "*"
   }
 }

@@ -28,6 +28,9 @@
     },
     {
       "path": "../mcp-server"
+    },
+    {
+      "path": "../ui"
     }
   ]
 }

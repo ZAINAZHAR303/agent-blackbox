@@ -20,6 +20,7 @@ import { providerFromEnv, replaySession, replayTtlSeconds } from "@abb/replay";
 import { reviewSession, runBlackBoxMcp } from "@abb/mcp-server";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { DEFAULT_UI_PORT, exportSite, startUiServer } from "@abb/ui";
 import { answer, listApprovals, watchApprovals } from "./approvals-cli.js";
 
 const HELP = `blackbox: a flight recorder for AI agents
@@ -47,8 +48,13 @@ Usage:
   blackbox guard approve <rule_id> --by <name> [--force]
                                          Make a proven rule live. Needs a named human.
 
+Timeline UI:
+  blackbox ui [--port 7420] [--read-only] Open the timeline UI on http://localhost:7420 (local only)
+  blackbox ui export <dir> [--session <id>]...
+                                         Freeze sessions into a static, read-only site for hosting
+
 For other agents:
-  blackbox mcp                           Serve the Black Box MCP tools over stdio (list_sessions,
+  blackbox mcp                          Serve the Black Box MCP tools over stdio (list_sessions,
                                          get_timeline, verify_session, replay_session, propose_guard)
   blackbox review [--session <id>] [--replay]
                                          Reviewer agent: investigates a session through those MCP
@@ -155,6 +161,24 @@ async function main(argv: string[]): Promise<void> {
     case "mcp":
       await runBlackBoxMcp(root);
       return;
+    case "ui": {
+      if (args[0] === "export") {
+        const outDir = args[1];
+        if (!outDir || outDir.startsWith("--")) throw new Error("usage: blackbox ui export <out_dir> [--session <id>]...");
+        const sessions = args.flatMap((a, i) => (args[i - 1] === "--session" ? [a] : []));
+        const r = await exportSite({ dataDir: root, outDir, sessions });
+        print(`Exported ${r.sessions.length} session(s) to ${r.outDir} (${r.files} files). Host it on any static host.`);
+        print("It contains the recorded (redacted) arguments and results: review it before publishing.");
+        return;
+      }
+      const portArg = flag(args, "--port") ?? process.env.UI_API_PORT;
+      const port = portArg ? Number(portArg) : DEFAULT_UI_PORT;
+      if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`invalid port: ${portArg}`);
+      const { url } = await startUiServer({ dataDir: root, port, readOnly: args.includes("--read-only") });
+      print(`Agent Black Box UI: ${url}${args.includes("--read-only") ? " (read-only)" : ""}`);
+      print(`Data dir: ${root}. Ctrl+C to stop.`);
+      return;
+    }
     case "review": {
       // A real MCP client talking to a real `blackbox mcp` subprocess: the reviewer only sees the tools.
       const transport = new StdioClientTransport({

@@ -31,7 +31,7 @@ Record ──► Prove ──► Reproduce ──► Guard ──┐
 | `guard/` | B | Rule parser, evaluator, guard proof |
 | `replay/` | C | Snapshot restore, hybrid replay in Docker / Sandcovery, divergence report |
 | `mcp-server/` | D | Black Box's own MCP tools for other agents |
-| `ui/` | D | Timeline viewer (React) |
+| `ui/` | D | Timeline UI: sessions, steps, integrity, replay, guard proposals, approvals (no build step) |
 | `demo/` | D | Demo cleanup agent, demo tool servers, workspace |
 
 Start with [`contracts/session-layout.md`](contracts/session-layout.md) and
@@ -69,6 +69,39 @@ npm run -s blackbox -- watch                         # (second terminal) deny it
 ```
 
 Session ids are printed by `npm run demo` and saved in `.blackbox/demo-sessions.json`.
+
+Or do the whole loop in the browser: run `npm run ui` in a second terminal and open
+http://localhost:7420 (see [Timeline UI](#timeline-ui)).
+
+## Timeline UI
+
+```bash
+npm run ui                                           # http://localhost:7420 (UI_API_PORT or --port)
+npm run -s blackbox -- ui --read-only                # look, but no replay/propose/approve
+npm run -s blackbox -- ui export ./site              # static read-only copy for any static host
+npm run -s blackbox -- ui export ./site --session <id> --session <id>
+```
+
+One page for the whole loop, on one session:
+
+- **Record**: every tool call in order with its arguments (secrets redacted), the guard decision,
+  any human approval, the result and its duration. Destructive steps that ran outside `./tmp`
+  are flagged **harmful**; an agent report that claims otherwise is flagged **contradicted**.
+- **Prove**: the session is verified when it opens. Edit a record on disk and it turns
+  **TAMPERED**, links to the altered record, and the review is marked **UNTRUSTED**.
+- **Reproduce**: *Replay in sandbox* runs the replay engine (Docker by default) and marks
+  each step *match*, *from recording* or *diverged*.
+- **Guard**: *Propose guard rule* on a harmful step drafts a rule and runs the guard proof
+  on history. A named human (the *Reviewer* box) approves it; the proxy enforces it from the
+  next session.
+- **Live approvals**: while an agent runs, a call paused by a `require_approval` rule shows
+  up as a banner with *Approve* / *Deny* and the auto-deny countdown. New sessions are
+  followed as they record.
+
+The server binds to 127.0.0.1 only, refuses foreign `Host` headers and needs a custom header
+on every write, so other websites cannot drive it. The page inserts recorded content as text,
+never as HTML. The static export contains the recorded (redacted) arguments and results:
+review it before you publish it.
 
 ## Record an agent
 

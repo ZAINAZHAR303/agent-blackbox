@@ -23,6 +23,7 @@
     "@abb/mcp-server": "*",
     "@abb/proxy": "*",
     "@abb/replay": "*",
+    "@abb/ui": "*",
     "@modelcontextprotocol/sdk": "^1.32.2"
   }
 }
