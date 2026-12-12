@@ -24,7 +24,7 @@ import {
 } from "@abb/contracts";
 import { replayClassFor, type LoadedConfig } from "./config.js";
 import { UpstreamManager } from "./upstream.js";
-import { SessionRecorder, TempChain, hashJson, tempCanonicalJson, type ChainSink } from "./recorder.js";
+import { SessionRecorder, TempChain, canonicalJson, hashJson, type ChainSink } from "./recorder.js";
 import { redact } from "./redact.js";
 import { SnapshotTooLargeError, snapshotWorkspace } from "./snapshot.js";
 import { FileApprover, type ApprovalOutcome, type Approver } from "./approvals.js";
@@ -46,7 +46,7 @@ export interface ProxyOptions {
   /** Resolved from the agent's token by the caller (see tokens.ts). Never from the agent's own claim. */
   agentId: string;
   sessionId?: string;
-  /** Role B's signed chain. Defaults to the unsigned TempChain. */
+  /** Signed chain (ChainWriter from @abb/chain). Tests may omit it: the unsigned TempChain is used. */
   chain?: ChainSink;
   /** Role B's rule evaluator (see guard-loader.ts). Defaults to allow-all. */
   guard?: GuardEvaluator;
@@ -213,7 +213,7 @@ export class BlackBoxProxy {
     //    The agent gets the original result; storage gets the redacted copy + original hash.
     if (!this.recorder.closed) {
       const stored = redact(payload, "/result");
-      const blob = this.recorder.writeBlob(tempCanonicalJson(stored.value));
+      const blob = this.recorder.writeBlob(canonicalJson(stored.value));
       this.recorder.append<ResultRecord>({
         type: "result",
         intent_seq: intent.seq,
