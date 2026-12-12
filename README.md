@@ -125,6 +125,27 @@ every `ANCHOR_EVERY_N` records (default 50) and once more at session end, so nob
 `blackbox anchor`. It runs after the current tool call has been answered, and a failure (no git, no network)
 is logged without affecting the session.
 
+## Reproduce: replay in a fresh sandbox
+
+```bash
+npm run -s blackbox -- replay --session <id>                         # Docker (default)
+SANDBOX_PROVIDER=sandcovery npm run -s blackbox -- replay --session <id>   # Sandcovery cloud
+```
+
+Replay (`@abb/replay`) starts a fresh, locked-down sandbox (Docker: no network, capped CPU/memory,
+removed afterwards; Sandcovery: egress denied, TTL), restores the workspace snapshot sealed in the
+genesis record and checks its hash, then walks the session's calls in order:
+
+- **local** tools run again for real (the shell adapter uses the shell server's own output format,
+  so identical behaviour gives an identical hash),
+- **external** tools are served from the recording (the real API is never called again),
+- **blocked** calls stay blocked; calls with redacted secrets cannot be re-run and are marked.
+
+Each replayed result is hashed and compared with the recorded `result_hash`. The verdict is
+`reproduced`, or `diverged` with the first mismatch side by side and a likely cause
+(`tampered_result`, `environment`, `non_determinism`). The model is never re-run: replay checks
+what the tools did. Reports are saved in `.blackbox/replays/<id>/report.json`.
+
 ## Guard: from incident to rule
 
 Rules are deterministic YAML (`contracts/policy.schema.json`), evaluated by `@abb/guard`. No LLM decides at runtime.

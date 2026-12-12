@@ -5,7 +5,7 @@
  *
  * Done:  token, agents, revoke, proxy, approvals, approve, deny, watch (A);
  *        keys, verify, anchor, guard draft|prove|approve (B)
- * To do: replay (C)
+ *        replay (C)
  */
 import { join } from "node:path";
 import { dataDir, paths } from "@abb/contracts";
@@ -16,6 +16,7 @@ import {
   approvalBlocker, approveRule, draftRuleFromIntent, draftRuleWithLlm, formatProof, loadPolicyIfExists, proveRule,
   savePolicy, writeGuardProof,
 } from "@abb/guard";
+import { providerFromEnv, replaySession, replayTtlSeconds } from "@abb/replay";
 import { answer, listApprovals, watchApprovals } from "./approvals-cli.js";
 
 const HELP = `blackbox: a flight recorder for AI agents
@@ -31,6 +32,10 @@ Usage:
                                          Check hashes, signatures, links and the anchor.
                                          Exit code 1 if anything was tampered with.
   blackbox anchor --session <id>         Commit the session's chain head to the anchor repo
+  blackbox replay --session <id> [--provider docker|sandcovery] [--json]
+                                         Reproduce the session in a fresh sandbox: local tools run
+                                         again, external ones are served from the recording.
+                                         Exit code 1 unless every replayed step matches.
   blackbox guard draft --from <session>#<seq> [--llm] [--model <id>]
                                          Draft a rule from a bad step (saved as status: draft).
                                          --llm asks an LLM for a narrower draft (needs LLM_API_KEY, see below);
@@ -53,6 +58,8 @@ Environment:
   LLM_BASE_URL        OpenAI-compatible endpoint, e.g. https://api.groq.com/openai/v1 (empty: Anthropic API)
   LLM_MODEL           model id; required with LLM_BASE_URL (default for Anthropic: claude-sonnet-5-5)
   ANCHOR_REPO_DIR     local clone of it (default <data dir>/anchor-repo)
+  SANDBOX_PROVIDER    docker (default) or sandcovery, for "replay"
+  SANDCOVERY_API_KEY  needed when SANDBOX_PROVIDER=sandcovery
 `;
 
 function flag(args: string[], name: string): string | undefined {
@@ -133,6 +140,38 @@ async function main(argv: string[]): Promise<void> {
       const r = anchorSession(cfg, root, sessionId);
       print(`Anchored ${sessionId} seq ${r.seq} (${r.head_hash}) in commit ${r.ref}${r.pushed ? " and pushed" : " (local only)"}.`);
       if (r.warning) print(`warning: ${r.warning}`);
+      return;
+    }
+    case "replay": {
+      const sessionId = flag(args, "--session");
+      if (!sessionId) throw new Error("usage: blackbox replay --session <session_id> [--provider docker|sandcovery] [--json]");
+      const json = args.includes("--json");
+      const provider = providerFromEnv(process.env, flag(args, "--provider"));
+      const icon = { match: "✅", diverged: "❌", served_from_cassette: "📼", blocked: "⛔", error: "⚠️ " } as const;
+      const report = await replaySession({
+        dataDir: root,
+        sessionId,
+        provider,
+        ttlSeconds: replayTtlSeconds(),
+        onStatus: (m) => !json && print(`… ${m}`),
+        onStep: (s) =>
+          !json && print(`  ${icon[s.outcome]} #${s.intent_seq} ${s.server}.${s.tool}  ${s.outcome}${s.note ? `  (${s.note})` : ""}`),
+      });
+      if (json) print(JSON.stringify(report, null, 2));
+      else {
+        print(`\nReplay ${report.replay_id} of ${sessionId} in ${report.runtime}: ${report.verdict.toUpperCase()}`);
+        print(`  snapshot restored and hash-checked: ${report.snapshot_verified ? "yes" : "no"}`);
+        if (report.error) print(`  error: ${report.error}`);
+        const d = report.first_divergence;
+        if (d) {
+          print(`  first divergence at #${d.intent_seq} (likely cause: ${d.likely_cause})`);
+          print(`    recorded: ${JSON.stringify(d.recorded_preview)}`);
+          print(`    replayed: ${JSON.stringify(d.replayed_preview)}`);
+        }
+        if (report.workspace_after !== null) print(`  workspace after replay:\n${report.workspace_after.split("\n").map((l) => `    ${l}`).join("\n")}`);
+        print(`  report: ${paths.replayReportFile(root, report.replay_id)}`);
+      }
+      if (report.verdict !== "reproduced") process.exitCode = 1;
       return;
     }
     case "guard": {
