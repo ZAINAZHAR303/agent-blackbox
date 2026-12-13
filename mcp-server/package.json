@@ -5,6 +5,9 @@
   "description": "Black Box's own MCP server so other agents can call verify_session, get_timeline, replay_session, propose_guard.",
   "license": "MIT",
   "type": "module",
+  "bin": {
+    "abb-mcp": "./dist/index.js"
+  },
   "exports": {
     ".": {
       "source": "./src/index.ts",
@@ -15,7 +18,9 @@
   "dependencies": {
     "@abb/contracts": "*",
     "@abb/chain": "*",
+    "@abb/anchor": "*",
     "@abb/guard": "*",
-    "@abb/replay": "*"
+    "@abb/replay": "*",
+    "@modelcontextprotocol/sdk": "^1.32.2"
   }
 }

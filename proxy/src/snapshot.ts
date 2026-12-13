@@ -38,7 +38,7 @@ export async function snapshotWorkspace(root: string, opts: SnapshotOptions = {}
 
   const chunks: Buffer[] = [];
   let size = 0;
-  for await (const chunk of stream as AsyncIterable<Buffer>) {
+  for await (const chunk of stream as unknown as AsyncIterable<Buffer>) {
     size += chunk.length;
     if (size > maxBytes) throw new SnapshotTooLargeError(`workspace snapshot exceeds ${maxBytes} bytes`);
     chunks.push(chunk);

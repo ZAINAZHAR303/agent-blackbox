@@ -29,7 +29,10 @@
     "blackbox": "node --conditions=source --import tsx cli/src/index.ts",
     "keys": "node --conditions=source --import tsx chain/src/keys-cli.ts",
     "demo:reset": "node --conditions=source --import tsx demo/src/reset.ts",
-    "demo": "node --conditions=source --import tsx demo/src/run-scenario.ts"
+    "demo": "node --conditions=source --import tsx demo/src/run-scenario.ts",
+    "mcp-server": "node --conditions=source --import tsx mcp-server/src/main.ts",
+    "ui:api": "node --conditions=source --import tsx ui/src/api.ts",
+    "ui": "npm run dev --workspace=@abb/ui"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

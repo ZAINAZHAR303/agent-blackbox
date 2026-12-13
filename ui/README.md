@@ -1,7 +1,14 @@
-# ui
+# UI
 
 Owner: D. Timeline viewer in React.
 
-Scaffold with Vite inside this folder, keep the package name `@abb/ui`, and read data through the small UI API (port `UI_API_PORT`) that serves sessions, verify reports and replay reports from `BLACKBOX_DATA_DIR`.
+## Run
 
-Until the proxy produces real sessions, build against `contracts/examples/session.example.jsonl`.
+```bash
+npm run ui:api
+npm run ui
+```
+
+The UI API defaults to port `4174` and can be changed with `UI_API_PORT`.
+It reads sessions, verification reports, replay reports and pending approvals from
+`BLACKBOX_DATA_DIR` (default `./.blackbox`).

@@ -1,0 +1,52 @@
+:root {
+  font-family: Inter, system-ui, sans-serif;
+  color: #172033;
+  background: #f4f7fb;
+}
+
+body { margin: 0; }
+main { min-height: 100vh; }
+header {
+  height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 24px;
+  background: #101828;
+  color: white;
+}
+header h1 { font-size: 20px; }
+.badge { border-radius: 999px; padding: 6px 10px; font-size: 12px; font-weight: 700; }
+.good { background: #dcfae6; color: #067647; }
+.bad { background: #fee4e2; color: #b42318; }
+.error { margin: 12px 24px; padding: 10px; background: #fee4e2; color: #b42318; border-radius: 8px; }
+.layout { display: grid; grid-template-columns: 220px minmax(0, 1fr) 280px; gap: 16px; padding: 16px 24px; }
+aside, .content { background: white; border: 1px solid #e4e7ec; border-radius: 10px; padding: 12px; }
+.session { width: 100%; border: 0; border-bottom: 1px solid #eaecf0; background: white; text-align: left; padding: 10px 8px; cursor: pointer; }
+.session strong, .session span, .session small { display: block; }
+.session span { color: #475467; }
+.session small { color: #98a2b3; margin-top: 4px; }
+.session.selected { background: #eff8ff; border-radius: 6px; }
+.timeline { border-left: 2px solid #d0d5dd; margin-left: 18px; }
+.record { display: grid; grid-template-columns: 54px 1fr; margin: 10px 0; position: relative; }
+.record::before { content: ""; position: absolute; left: -7px; top: 8px; width: 12px; height: 12px; border-radius: 50%; background: #98a2b3; }
+.record.intent::before { background: #2e90fa; }
+.record.result::before { background: #12b76a; }
+.record.approval::before { background: #f79009; }
+.seq { padding-left: 8px; color: #667085; }
+.record > div:last-child { background: #f9fafb; border: 1px solid #eaecf0; border-radius: 8px; padding: 10px; }
+.record strong, .tool, .record small, .record time { display: block; }
+.tool { color: #175cd3; margin-top: 4px; }
+.record small { color: #667085; margin-top: 4px; }
+.record time { color: #98a2b3; font-size: 12px; margin-top: 6px; }
+pre { max-height: 180px; overflow: auto; font-size: 12px; background: #eef2f6; padding: 8px; }
+.issue { padding: 8px; margin-bottom: 6px; border-radius: 6px; background: #fff4ed; color: #b42318; }
+.approval { border: 1px solid #fedf89; border-radius: 8px; padding: 8px; margin-bottom: 8px; }
+.approval strong, .approval small { display: block; }
+.actions { display: flex; gap: 8px; }
+.actions button { flex: 1; border: 0; border-radius: 6px; padding: 8px; background: #067647; color: white; cursor: pointer; }
+.actions button.deny { background: #b42318; }
+@media (max-width: 1000px) {
+  .layout { grid-template-columns: 180px 1fr; }
+  .layout aside:last-child { grid-column: 1 / -1; }
+}
