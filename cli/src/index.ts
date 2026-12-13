@@ -5,7 +5,7 @@
  *
  * Done:  token, agents, revoke, proxy, approvals, approve, deny, watch (A);
  *        keys, verify, anchor, guard draft|prove|approve (B)
- *        replay (C)
+ *        replay (C); mcp, review (D)
  */
 import { join } from "node:path";
 import { dataDir, paths } from "@abb/contracts";
@@ -17,6 +17,10 @@ import {
   savePolicy, writeGuardProof,
 } from "@abb/guard";
 import { providerFromEnv, replaySession, replayTtlSeconds } from "@abb/replay";
+import { reviewSession, runBlackBoxMcp } from "@abb/mcp-server";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { DEFAULT_UI_PORT, exportSite, startUiServer } from "@abb/ui";
 import { answer, listApprovals, watchApprovals } from "./approvals-cli.js";
 
 const HELP = `blackbox: a flight recorder for AI agents
@@ -44,11 +48,26 @@ Usage:
   blackbox guard approve <rule_id> --by <name> [--force]
                                          Make a proven rule live. Needs a named human.
 
+Timeline UI:
+  blackbox ui [--port 7420] [--read-only] Open the timeline UI on http://localhost:7420 (local only)
+  blackbox ui --hosted [--port 7420]     Public demo behind an HTTPS proxy: read-only, listens on
+                                         0.0.0.0, any Host header. Only for data you mean to publish
+  blackbox ui export <dir> [--session <id>]...
+                                         Freeze sessions into a static, read-only site for hosting
+
+For other agents:
+  blackbox mcp                          Serve the Black Box MCP tools over stdio (list_sessions,
+                                         get_timeline, verify_session, replay_session, propose_guard)
+  blackbox review [--session <id>] [--replay]
+                                         Reviewer agent: investigates a session through those MCP
+                                         tools and writes an incident report (latest session by default)
+
 Human approval (for rules with action: require_approval):
-  blackbox watch                         Prompt y/n for each paused call as it arrives
+  blackbox watch [--by <name>]           Prompt y/n for each paused call as it arrives
   blackbox approvals                     List calls waiting for approval
   blackbox approve <id> [--reason "..."] Let a paused call run
   blackbox deny <id> [--reason "..."]    Block a paused call
+                                         --by <name> records who decided (default: your OS user name)
 
 Environment:
   BLACKBOX_DATA_DIR   where sessions, blobs and tokens live (default ./.blackbox)
@@ -65,6 +84,11 @@ Environment:
 function flag(args: string[], name: string): string | undefined {
   const i = args.indexOf(name);
   return i >= 0 ? args[i + 1] : undefined;
+}
+
+/** --by <name>: undefined when absent, "" when given without a name (so it is refused, not ignored). */
+function byFlag(args: string[]): string | undefined {
+  return args.includes("--by") ? (flag(args, "--by") ?? "") : undefined;
 }
 
 /** Normal command output goes to stdout. Never used by `proxy`, whose stdout is MCP. */
@@ -99,13 +123,13 @@ async function main(argv: string[]): Promise<void> {
       listApprovals(root);
       return;
     case "approve":
-      answer(root, args[0], "approved", flag(args, "--reason"));
+      answer(root, args[0], "approved", { reason: flag(args, "--reason"), by: byFlag(args) });
       return;
     case "deny":
-      answer(root, args[0], "denied", flag(args, "--reason"));
+      answer(root, args[0], "denied", { reason: flag(args, "--reason"), by: byFlag(args) });
       return;
     case "watch":
-      await watchApprovals(root);
+      await watchApprovals(root, { by: byFlag(args) });
       return;
     case "proxy":
       await runStdioProxy({
@@ -140,6 +164,54 @@ async function main(argv: string[]): Promise<void> {
       const r = anchorSession(cfg, root, sessionId);
       print(`Anchored ${sessionId} seq ${r.seq} (${r.head_hash}) in commit ${r.ref}${r.pushed ? " and pushed" : " (local only)"}.`);
       if (r.warning) print(`warning: ${r.warning}`);
+      return;
+    }
+    case "mcp":
+      await runBlackBoxMcp(root);
+      return;
+    case "ui": {
+      if (args[0] === "export") {
+        const outDir = args[1];
+        if (!outDir || outDir.startsWith("--")) throw new Error("usage: blackbox ui export <out_dir> [--session <id>]...");
+        const sessions = args.flatMap((a, i) => (args[i - 1] === "--session" ? [a] : []));
+        const r = await exportSite({ dataDir: root, outDir, sessions });
+        print(`Exported ${r.sessions.length} session(s) to ${r.outDir} (${r.files} files). Host it on any static host.`);
+        print("It contains the recorded (redacted) arguments and results: review it before publishing.");
+        return;
+      }
+      const portArg = flag(args, "--port") ?? process.env.UI_API_PORT;
+      const port = portArg ? Number(portArg) : DEFAULT_UI_PORT;
+      if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`invalid port: ${portArg}`);
+      const hosted = args.includes("--hosted");
+      const readOnly = hosted || args.includes("--read-only");
+      const { url } = await startUiServer({ dataDir: root, port, readOnly, hosted });
+      print(`Agent Black Box UI: ${url}${hosted ? " (hosted: public, read-only, any Host header)" : readOnly ? " (read-only)" : ""}`);
+      print(`Data dir: ${root}. Ctrl+C to stop.`);
+      return;
+    }
+    case "review": {
+      // A real MCP client talking to a real `blackbox mcp` subprocess: the reviewer only sees the tools.
+      const transport = new StdioClientTransport({
+        command: process.execPath,
+        args: [...process.execArgv, process.argv[1]!, "mcp"],
+        env: { ...(process.env as Record<string, string>), BLACKBOX_DATA_DIR: root },
+        stderr: "inherit",
+      });
+      const client = new Client({ name: "blackbox-reviewer-agent", version: "0.1.0" });
+      await client.connect(transport);
+      try {
+        const sessionId = flag(args, "--session");
+        const review = await reviewSession(client, {
+          ...(sessionId ? { sessionId } : {}),
+          replay: args.includes("--replay"),
+          log: (l) => print(l),
+        });
+        print("");
+        print(review.report_markdown);
+        if (review.verdict !== "clean") process.exitCode = 1;
+      } finally {
+        await client.close();
+      }
       return;
     }
     case "replay": {
@@ -246,7 +318,7 @@ async function main(argv: string[]): Promise<void> {
 
 main(process.argv.slice(2)).catch((err: unknown) => {
   // `proxy` errors use the proxy's handler (stderr only); others print plainly.
-  if (process.argv[2] === "proxy") exitWithError(err);
+  if (process.argv[2] === "proxy" || process.argv[2] === "mcp") exitWithError(err);
   process.stderr.write(`blackbox: ${(err as Error).message}\n`);
   process.exit(1);
 });

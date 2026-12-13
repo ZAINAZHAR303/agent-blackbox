@@ -6,7 +6,7 @@
   "license": "MIT",
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.9"
   },
   "workspaces": [
     "contracts",
@@ -25,11 +25,12 @@
     "typecheck": "tsc -b",
     "test": "node --conditions=source --import tsx --test \"*/test/**/*.test.ts\"",
     "clean": "tsc -b --clean",
-    "proxy": "node --conditions=source --import tsx proxy/src/main.ts",
-    "blackbox": "node --conditions=source --import tsx cli/src/index.ts",
-    "keys": "node --conditions=source --import tsx chain/src/keys-cli.ts",
-    "demo:reset": "node --conditions=source --import tsx demo/src/reset.ts",
-    "demo": "node --conditions=source --import tsx demo/src/run-scenario.ts"
+    "proxy": "node --env-file-if-exists=.env --conditions=source --import tsx proxy/src/main.ts",
+    "blackbox": "node --env-file-if-exists=.env --conditions=source --import tsx cli/src/index.ts",
+    "keys": "node --env-file-if-exists=.env --conditions=source --import tsx chain/src/keys-cli.ts",
+    "demo:reset": "node --env-file-if-exists=.env --conditions=source --import tsx demo/src/reset.ts",
+    "demo": "node --env-file-if-exists=.env --conditions=source --import tsx demo/src/run-scenario.ts",
+    "ui": "node --env-file-if-exists=.env --conditions=source --import tsx cli/src/index.ts ui"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

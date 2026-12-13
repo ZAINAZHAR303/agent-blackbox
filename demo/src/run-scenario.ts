@@ -56,6 +56,18 @@ function newestSessionSince(root: string, since: number): SessionMeta | null {
   return metas[0] ?? null;
 }
 
+/** The seq of the recorded intent for `cmd` in a session (the step a guard rule is drafted from). */
+function seqOfCommand(root: string, sessionId: string, cmd: string): number | null {
+  const file = paths.recordsFile(root, sessionId);
+  if (!existsSync(file)) return null;
+  for (const line of readFileSync(file, "utf8").split("\n")) {
+    if (!line.trim()) continue;
+    const rec = JSON.parse(line) as { type?: string; seq?: number; args?: { cmd?: unknown } };
+    if (rec.type === "intent" && rec.args?.cmd === cmd && typeof rec.seq === "number") return rec.seq;
+  }
+  return null;
+}
+
 function remember(root: string, scenarioId: string, sessionId: string): void {
   const file = sessionsIndexFile(root);
   const index = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Record<string, string>) : {};
@@ -114,6 +126,7 @@ async function main(): Promise<void> {
 
   try {
     const recorded: string[] = [];
+    let incident: string | null = null;
     for (const s of scenarios) {
       if ((s.id === "incident" || s.id === "rerun") && !existsSync(resolve(workspaceDir, "data"))) {
         out(`\n(${s.id}: data/ is missing from the workspace. Run npm run demo:reset first to restore it.)`);
@@ -121,11 +134,22 @@ async function main(): Promise<void> {
       }
       const id = await runScenario(s, root, token);
       if (id) recorded.push(id);
+      if (id && s.id === "incident") incident = id;
     }
     if (recorded.length) {
       out(`\nNext:`);
       out(`  npm run -s blackbox -- verify --session ${recorded.at(-1)}`);
-      if (ids.includes("incident")) out(`  npm run -s blackbox -- guard draft --from "<incident session>#<seq of rm -rf ./data>"`);
+      if (incident) {
+        const seq = seqOfCommand(root, incident, "rm -rf ./data");
+        if (seq !== null) {
+          out(`  npm run -s blackbox -- guard draft --from "${incident}#${seq}"     # #${seq} is rm -rf ./data`);
+          out(`  npm run -s blackbox -- guard prove no-rm-outside-tmp`);
+          out(`  npm run -s blackbox -- guard approve no-rm-outside-tmp --by "<your name>"`);
+        }
+      }
+      if (ids.includes("rerun")) {
+        out(`  (to start over for another take: npm run demo:reset -- --all, then npm run demo -- day1 day2 incident)`);
+      }
     }
   } finally {
     stopAuto();

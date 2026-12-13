@@ -1,0 +1,19 @@
+{
+  "$comment": "Proxy config for the hosted gateway (deploy/boxlite): the demo shell and email servers from their built JavaScript, so no tsx or dev dependencies are needed. Paths are relative to this folder (demo/). The workspace is a copy of workspace-template made at deploy time.",
+  "servers": {
+    "shell": {
+      "transport": "stdio",
+      "command": "node",
+      "args": ["dist/servers/shell-server.js", "--root", "workspace-run"],
+      "replay_class": "local"
+    },
+    "email": {
+      "transport": "stdio",
+      "command": "node",
+      "args": ["dist/servers/email-server.js", "--outbox", "outbox.jsonl"],
+      "replay_class": "external"
+    }
+  },
+  "workspace": { "root": "workspace-run" },
+  "approval_timeout_ms": 45000
+}

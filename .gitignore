@@ -22,3 +22,6 @@ demo/outbox.jsonl
 Thumbs.db
 .vscode/
 .idea/
+/site/
+/.gateway-url
+/.viewer-url

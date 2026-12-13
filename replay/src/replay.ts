@@ -118,6 +118,9 @@ export async function replaySession(opts: ReplayOptions): Promise<ReplayRun> {
   try {
     status(`starting a fresh ${opts.provider.name} sandbox`);
     sandbox = await opts.provider.create({ ttlSeconds: opts.ttlSeconds ?? 1800 });
+    if (sandbox.isolation === "namespace") {
+      status("no network: this provider cannot block egress, so every command runs in an empty network namespace");
+    }
 
     status("restoring the workspace snapshot from the genesis record");
     await sandbox.uploadFile(snapshot, "/tmp/snapshot.tar.gz");
