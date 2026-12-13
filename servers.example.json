@@ -1,31 +1,23 @@
 {
-  "$comment": "Proxy configuration. Copy to servers.json. One proxy process = one session = one chain, fronting every server listed here. Tools are exposed to the agent as <server>__<tool>. replay_class: 'local' tools are re-executed in the sandbox during replay; 'external' tools are served from the recorded response (cassette).",
+  "$comment": "Proxy configuration: copy to servers.json, or pass any file with blackbox proxy --config <file>. Relative paths (args are passed as-is, cwd and workspace.root resolve) are relative to THIS file's folder, and each server runs with that folder as its working directory. One proxy process = one session = one signed chain, fronting every server listed here. The agent sees each tool as <server>__<tool> (server names: letters, digits and '-'). replay_class 'local': replay re-runs the call in the sandbox (supported for run_command shell tools); 'external': replay serves the recorded response and never calls the real service. Mark any other MCP server 'external' unless a replay adapter exists for it. Guard rules are read from <BLACKBOX_DATA_DIR>/policies/rules.yaml, where blackbox guard approve writes; set policy_file only to use another file.",
   "servers": {
     "shell": {
       "transport": "stdio",
-      "command": "npx",
-      "args": ["tsx", "demo/servers/shell-server.ts", "--root", "./demo/workspace"],
-      "replay_class": "local"
-    },
-    "files": {
-      "transport": "stdio",
-      "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-filesystem", "./demo/workspace"],
+      "command": "node",
+      "args": ["--import", "tsx", "demo/src/servers/shell-server.ts", "--root", "demo/workspace-run"],
       "replay_class": "local"
     },
     "email": {
       "transport": "stdio",
-      "command": "npx",
-      "args": ["tsx", "demo/servers/email-server.ts"],
+      "command": "node",
+      "args": ["--import", "tsx", "demo/src/servers/email-server.ts", "--outbox", "demo/outbox.jsonl"],
       "replay_class": "external"
     }
   },
-  "tool_overrides": {
-    "files.read_text_file": { "replay_class": "local" }
-  },
   "workspace": {
-    "root": "./demo/workspace",
+    "root": "demo/workspace-run",
     "snapshot_on_start": true
   },
-  "policy_file": "./.blackbox/policies/rules.yaml"
+  "call_timeout_ms": 60000,
+  "approval_timeout_ms": 45000
 }

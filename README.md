@@ -39,16 +39,20 @@ Start with [`contracts/session-layout.md`](contracts/session-layout.md) and
 
 ## Setup
 
-Requires Node.js 22+ and Docker (for local replay).
+Requires Node.js 22.9+, Docker (for local replay) and, on Windows, Git Bash (for the demo shell).
 
 ```bash
 npm install
 cp .env.example .env
 cp servers.example.json servers.json
 npm run keys
-npm run typecheck
+npm run build                                        # also type-checks; agents launch the built CLI
 npm test
 ```
+
+The `npm run` scripts (`blackbox`, `demo`, `ui`, `keys`...) read `.env` from the repo root.
+A variable already set in your shell wins over `.env`. A process an agent starts (see
+[Record an agent](#record-an-agent)) gets its settings from the `env` block of the agent's MCP config instead.
 
 ## Run the demo
 
@@ -113,27 +117,42 @@ review it before you publish it.
    npm run -s blackbox -- token cleanup-agent
    ```
 
-2. List the real tool servers in `servers.json` (see `servers.example.json`).
-   Optionally set `workspace.root` to snapshot the folder the agent works in.
+2. List the real tool servers in `servers.json` (`servers.example.json` fronts the demo shell and
+   email servers; its `$comment` explains every field). Set `workspace.root` to snapshot the folder
+   the agent works in, so the session can be replayed.
 
-3. Point the agent's MCP config at the proxy instead of the tools. Example:
+3. Point the agent's MCP config at the proxy instead of the tools. Use absolute paths: clients
+   such as Claude Desktop start servers from their own folder. Run `npm run build` first (and
+   after every pull), since this runs the built CLI:
 
    ```json
    {
      "mcpServers": {
        "blackbox": {
          "command": "node",
-         "args": ["--conditions=source", "--import", "tsx", "cli/src/index.ts", "proxy", "--config", "servers.json"],
-         "cwd": "/path/to/agent-black-box",
-         "env": { "BLACKBOX_TOKEN": "bbt_..." }
+         "args": ["/path/to/agent-black-box/cli/dist/index.js", "proxy",
+                  "--config", "/path/to/agent-black-box/servers.json"],
+         "env": {
+           "BLACKBOX_DATA_DIR": "/path/to/agent-black-box/.blackbox",
+           "BLACKBOX_TOKEN": "bbt_..."
+         }
        }
      }
    }
    ```
 
+   Claude Desktop: Settings → Developer → Edit Config, then restart it. Cursor: `.cursor/mcp.json`.
+   Claude Code: `claude mcp add` with the same command, args and env.
+
    The agent sees every tool as `<server>__<tool>`. Each call is recorded in
-   `.blackbox/sessions/<session_id>/records.jsonl` (intent before the call, result after).
+   `<BLACKBOX_DATA_DIR>/sessions/<session_id>/records.jsonl` (intent before the call, result after).
    Secrets are masked in storage only; the agent and tools see real values.
+
+   Black Box records only calls that go through the proxy. Give the agent its tools only
+   this way: an agent with its own built-in shell or file tools (Claude Code, for example) can
+   go around it. Keep `BLACKBOX_DATA_DIR` outside the folder the agent works in, and use the
+   same folder for the CLI and the UI. Rules and the workspace snapshot are read when the
+   proxy starts, so restart the agent's MCP server after approving a rule.
 
 ## Prove: signing, verify, anchor
 
@@ -230,8 +249,9 @@ Path checks fail closed: `./tmp/../data`, `$HOME`, `~`, globs and commands with 
 
 ## Guard: live enforcement and human approval
 
-Set `policy_file` in `servers.json` to the rules file (`.blackbox/policies/rules.yaml`, where
-`guard draft/approve` write). Only `approved` rules are enforced, from the next session on.
+The proxy reads the rules from `<BLACKBOX_DATA_DIR>/policies/rules.yaml`, where `guard draft/approve`
+write (set `policy_file` in `servers.json` only to use another file). Only `approved` rules are
+enforced, from the next session on.
 Before every call the proxy asks the rules:
 
 - `deny`: the call is never forwarded; the agent gets a "Blocked by Agent Black Box" tool error.

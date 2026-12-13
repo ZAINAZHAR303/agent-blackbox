@@ -25,7 +25,7 @@ export { WORKSPACE, shellQuote, type CreateSandboxOptions, type ExecOptions, typ
 
 /** SANDBOX_PROVIDER=docker (default) | sandcovery. */
 export function providerFromEnv(env: NodeJS.ProcessEnv = process.env, override?: string): SandboxProvider {
-  const name = (override ?? env.SANDBOX_PROVIDER ?? "docker").trim().toLowerCase();
+  const name = (override?.trim() || env.SANDBOX_PROVIDER?.trim() || "docker").toLowerCase();
   if (name === "sandcovery") {
     return new SandcoveryProvider({
       apiKey: env.SANDCOVERY_API_KEY?.trim() ?? "",
