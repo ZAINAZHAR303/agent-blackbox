@@ -60,15 +60,17 @@ A cleanup agent works on a small project (`demo/workspace-template`: `data/` mus
 npm run demo:reset                                   # fresh workspace + demo agent token
 npm run demo -- day1 day2 incident                   # two normal days, then rm -rf ./data
 npm run -s blackbox -- verify --session <incident>   # VERIFIED; edit a record and it names it
-npm run -s blackbox -- guard draft --from "<incident>#<seq of rm -rf ./data>"
+npm run -s blackbox -- guard draft --from "<incident>#5"  # the exact command is printed by the step above
 npm run -s blackbox -- guard prove no-rm-outside-tmp # incident blocked, past days still pass
 npm run -s blackbox -- guard approve no-rm-outside-tmp --by "<your name>"
 npm run demo:reset                                   # restore data/ from the template
 npm run demo -- rerun                                # same task: the proxy pauses rm -rf ./data
-npm run -s blackbox -- watch                         # (second terminal) deny it: data/ survives
+npm run -s blackbox -- watch --by "<your name>"      # (second terminal) deny it: data/ survives
 ```
 
 Session ids are printed by `npm run demo` and saved in `.blackbox/demo-sessions.json`.
+To start over (for example between recording takes), `npm run demo:reset -- --all` also clears the
+recorded sessions, rules, proofs, approvals and replays; the signing key and tokens are kept.
 
 Or do the whole loop in the browser: run `npm run ui` in a second terminal and open
 http://localhost:7420 (see [Timeline UI](#timeline-ui)).
@@ -236,13 +238,14 @@ Before every call the proxy asks the rules:
 - `require_approval`: the call pauses until a human answers in a second terminal:
 
   ```bash
-  npm run -s blackbox -- watch          # y/n prompt for each paused call
-  npm run -s blackbox -- approvals      # or list them…
-  npm run -s blackbox -- approve <id>   # …and answer one by one
-  npm run -s blackbox -- deny <id> --reason "production data"
+  npm run -s blackbox -- watch --by "<your name>"   # y/n prompt for each paused call
+  npm run -s blackbox -- approvals                  # or list them…
+  npm run -s blackbox -- approve <id> --by "<your name>"   # …and answer one by one
+  npm run -s blackbox -- deny <id> --by "<your name>" --reason "production data"
   ```
 
-  No answer within `approval_timeout_ms` (default 45 s) means blocked.
+  No answer within `approval_timeout_ms` (default 45 s) means blocked. The decision is recorded as
+  `cli:<name>` (`--by`, or your OS user name without it); in the UI it is `ui:<Reviewer name>`.
 
 Every decision is in the log: the intent carries the rule and decision, an `approval` record
 names who decided, and a `blocked` result shows the call never ran. Rule errors fail closed.

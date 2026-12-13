@@ -61,10 +61,11 @@ For other agents:
                                          tools and writes an incident report (latest session by default)
 
 Human approval (for rules with action: require_approval):
-  blackbox watch                         Prompt y/n for each paused call as it arrives
+  blackbox watch [--by <name>]           Prompt y/n for each paused call as it arrives
   blackbox approvals                     List calls waiting for approval
   blackbox approve <id> [--reason "..."] Let a paused call run
   blackbox deny <id> [--reason "..."]    Block a paused call
+                                         --by <name> records who decided (default: your OS user name)
 
 Environment:
   BLACKBOX_DATA_DIR   where sessions, blobs and tokens live (default ./.blackbox)
@@ -81,6 +82,11 @@ Environment:
 function flag(args: string[], name: string): string | undefined {
   const i = args.indexOf(name);
   return i >= 0 ? args[i + 1] : undefined;
+}
+
+/** --by <name>: undefined when absent, "" when given without a name (so it is refused, not ignored). */
+function byFlag(args: string[]): string | undefined {
+  return args.includes("--by") ? (flag(args, "--by") ?? "") : undefined;
 }
 
 /** Normal command output goes to stdout. Never used by `proxy`, whose stdout is MCP. */
@@ -115,13 +121,13 @@ async function main(argv: string[]): Promise<void> {
       listApprovals(root);
       return;
     case "approve":
-      answer(root, args[0], "approved", flag(args, "--reason"));
+      answer(root, args[0], "approved", { reason: flag(args, "--reason"), by: byFlag(args) });
       return;
     case "deny":
-      answer(root, args[0], "denied", flag(args, "--reason"));
+      answer(root, args[0], "denied", { reason: flag(args, "--reason"), by: byFlag(args) });
       return;
     case "watch":
-      await watchApprovals(root);
+      await watchApprovals(root, { by: byFlag(args) });
       return;
     case "proxy":
       await runStdioProxy({
