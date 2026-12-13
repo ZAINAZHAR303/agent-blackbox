@@ -166,6 +166,28 @@ review it before you publish it.
    same folder for the CLI and the UI. Rules and the workspace snapshot are read when the
    proxy starts, so restart the agent's MCP server after approving a rule.
 
+### Or connect without installing: the hosted gateway
+
+Black Box also runs as a hosted MCP gateway (on BoxLite). An agent connects with one URL, nothing
+to install; its tool calls are recorded, signed and anchored on the server, and show up live on the
+[public demo page](https://8080-d-4150433338353430656e6b79.proxy.boxlite.ai).
+
+- Claude app: Settings → Connectors → Add custom connector → paste the URL.
+- Claude Code: `claude mcp add --transport http blackbox <URL>`
+- Cursor: `{ "mcpServers": { "blackbox": { "url": "<URL>" } } }`
+
+The URL contains a long random secret path: it is the access key, so it works in any client and is
+not published here (`deploy/boxlite/deploy.sh` saves it to the gitignored `.gateway-url`). Each client
+session gets its own recording proxy (supergateway, stateful) and its own session; every client
+records as agent `remote-agent`. The tools run in the box: the demo shell (on a copy of the demo
+project) and email. The box can reach only BoxLite itself (outbound allowlist `*.boxlite.ai`),
+so the hosted shell cannot reach the internet. Paused `require_approval` calls cannot be approved
+from the read-only page and are denied after 45 s.
+
+Hosted vs local: the gateway can only record tools it can reach, so it fits tools that are online
+anyway (APIs, a cloud workspace). To record what an agent does to your own computer's files, use
+the local proxy above.
+
 ## Prove: signing, verify, anchor
 
 Records are signed with an Ed25519 key only the proxy holds (`@abb/chain`). Hash = SHA-256 of the

@@ -42,3 +42,9 @@ cp "$REPO/deploy/boxlite/deploy.mjs" "$WORK/deploy.mjs"
 HOSTWORK="$(cygpath -m "$WORK" 2>/dev/null || echo "$WORK")"
 MSYS_NO_PATHCONV=1 docker run --rm --env-file "$HOSTWORK/deploy.env" -v "$HOSTWORK:/deploy" -w /work node:22 \
   sh -c "npm init -y >/dev/null && npm i --no-audit --no-fund @boxlite-ai/boxlite >/dev/null 2>&1 && cp /deploy/deploy.mjs . && node deploy.mjs $*"
+
+# The gateway URL contains its access secret: keep it in a gitignored file, never print it.
+if [ -s "$WORK/gateway-url.txt" ]; then
+  cp "$WORK/gateway-url.txt" "$REPO/.gateway-url"
+  echo "Hosted gateway URL saved to .gateway-url (gitignored). Anyone with it can use the hosted tools."
+fi
