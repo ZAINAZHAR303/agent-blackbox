@@ -104,6 +104,13 @@ export interface FalseBlock {
 
 export interface GuardProofReport {
   rule_id: string;
+  /**
+   * Hash of the exact rule that was proved (everything but its approval fields). Approval
+   * is refused unless the rule still hashes to this, so a rule edited after its proof, or
+   * a proof written for a different rule with the same id, can never go live.
+   * Optional only so that older proof files still parse; they are treated as stale.
+   */
+  rule_hash?: Hash;
   generated_at: Timestamp;
   /** The incident the rule must stop. */
   incident: {

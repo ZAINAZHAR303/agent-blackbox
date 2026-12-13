@@ -7,7 +7,7 @@ import type { IntentRecord, PolicyFile, Rule } from "@abb/contracts";
 import { readRecords } from "@abb/chain";
 import {
   Evaluator, PolicyError, approvalBlocker, approveRule, draftRuleFromIntent, evaluate, formatProof, loadPolicy,
-  loadPolicyIfExists, parsePolicy, proveRule, readGuardProof, savePolicy, shellSegments, writeGuardProof,
+  loadPolicyIfExists, parsePolicy, proveRule, readGuardProof, ruleContentHash, savePolicy, shellSegments, writeGuardProof,
 } from "../src/index.ts";
 import { tmpData, writeSession } from "./helpers.ts";
 
@@ -219,16 +219,35 @@ test("rate-limit rules are proven against each session's own call order", () => 
   assert.equal(proof.passed, true);
 });
 
-test("approval is gated on a passing proof on disk", () => {
+test("approval is gated on a passing proof of that exact rule", () => {
   const { dir, incident } = incidentData();
   const drafted = draftRuleFromIntent(intentAt(dir, incident));
-  assert.match(approvalBlocker(dir, drafted.id)!, /no guard proof/);
-  writeGuardProof(dir, proveRule({ dataDir: dir, rule: { ...drafted, match: { cmd: "^dd" } }, incident }));
-  assert.match(approvalBlocker(dir, drafted.id)!, /did not pass/);
+  assert.match(approvalBlocker(dir, drafted)!, /no guard proof/);
+
+  // A version that does not stop the incident: its own proof fails.
+  const weak = { ...drafted, match: { cmd: "^dd" } };
+  writeGuardProof(dir, proveRule({ dataDir: dir, rule: weak, incident }));
+  assert.match(approvalBlocker(dir, weak)!, /did not pass/);
+  // ...and that proof cannot vouch for the drafted rule, which shares its id.
+  assert.match(approvalBlocker(dir, drafted)!, /changed after it was proved/);
+
   writeGuardProof(dir, proveRule({ dataDir: dir, rule: drafted, incident }));
-  assert.equal(approvalBlocker(dir, drafted.id), null);
+  assert.equal(approvalBlocker(dir, drafted), null);
+  assert.equal(readGuardProof(dir, drafted.id)?.rule_hash, ruleContentHash(drafted));
   assert.equal(readGuardProof(dir, drafted.id)?.passed, true);
   assert.equal(readGuardProof(dir, "other"), null);
+
+  // Approval fields do not change what the rule enforces, so they do not invalidate the proof...
+  assert.equal(approvalBlocker(dir, { ...drafted, status: "approved", approved_by: "alice", approved_at: "2026-12-13T00:00:00Z" }), null);
+  // ...but any edit to what it enforces does: weakened after proving, it must be proved again.
+  assert.match(approvalBlocker(dir, { ...drafted, action: "require_approval", allow_if: { path_under: ["/"] } })!, /changed after it was proved/);
+  assert.match(approvalBlocker(dir, { ...drafted, match: { cmd: "^nothing$" } })!, /changed after it was proved/);
+
+  // A proof written before rule hashing existed is treated as stale.
+  const old = readGuardProof(dir, drafted.id)!;
+  delete old.rule_hash;
+  writeGuardProof(dir, old);
+  assert.match(approvalBlocker(dir, drafted)!, /predates rule hashing/);
 });
 
 test("draft picks a unique id when one already exists", () => {

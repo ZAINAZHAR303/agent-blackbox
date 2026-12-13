@@ -112,7 +112,7 @@ test("incident -> draft -> prove -> approve -> the proxy stops it live (all role
 
   // 6. Approve: only with a passing proof and a named human.
   const policy = { version: 1 as const, rules: [rule] };
-  assert.equal(approvalBlocker(dataDir, rule.id), null);
+  assert.equal(approvalBlocker(dataDir, rule), null);
   approveRule(policy, rule.id, "alice");
   savePolicy(policyFile, policy);
   assert.equal(loadPolicy(policyFile).rules[0]!.status, "approved");

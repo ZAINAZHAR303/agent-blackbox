@@ -304,7 +304,9 @@ instead. The result is still `status: draft`; the LLM plays no part in runtime e
 
 `guard prove` replays recorded intents through the rule (no sandbox needed): the incident step must be
 blocked and every earlier legit step must stay allowed. It writes `policies/proofs/<rule>.json` and lists
-any false blocks. `guard approve` refuses without a passing proof and requires a named human.
+any false blocks. `guard approve` (CLI or UI) requires a named human and a passing proof of *that exact rule*:
+the proof stores a hash of the rule (everything but its approval fields), so a rule edited after it was
+proved, or a proof of another rule with the same id, is refused until it is proved again. There is no override.
 Path checks fail closed: `./tmp/../data`, `$HOME`, `~`, globs and commands with no path operands never count as "under ./tmp".
 
 ## Guard: live enforcement and human approval
@@ -328,7 +330,9 @@ Before every call the proxy asks the rules:
   `cli:<name>` (`--by`, or your OS user name without it); in the UI it is `ui:<Reviewer name>`.
 
 Every decision is in the log: the intent carries the rule and decision, an `approval` record
-names who decided, and a `blocked` result shows the call never ran. Rule errors fail closed.
+names who decided, and a `blocked` result shows the call never ran. Rule errors fail closed, and so does a
+`policy_file` that is configured but missing (typo, unmounted volume): the proxy refuses to start rather than
+run without the expected rules. With no `policy_file` and no rules approved yet, it runs without rules.
 Keep `BLACKBOX_DATA_DIR` outside the agent's workspace so the agent cannot approve itself.
 
 ## Team workflow

@@ -47,6 +47,7 @@ export {
   readGuardProof,
   formatProof,
   approvalBlocker,
+  ruleContentHash,
   type ProveOptions,
 } from "./proof.js";
 export { draftRuleFromIntent } from "./draft.js";
