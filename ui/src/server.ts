@@ -142,10 +142,13 @@ export function createUiHandler(opts: UiServerOptions) {
     if (a === "rules" && b && c === "approve") {
       if (!RULE_ID_RE.test(b)) throw new HttpError(400, "not a valid rule id");
       const by = humanName(body.by);
-      const blocker = approvalBlocker(dataDir, b);
-      if (blocker) throw new HttpError(409, blocker);
+      // Check the very rule object that will be approved and saved.
       const file = policyFileOf(dataDir);
       const policy = loadPolicyIfExists(file);
+      const current = policy.rules.find((r) => r.id === b);
+      if (!current) throw new HttpError(404, `no rule "${b}"`);
+      const blocker = approvalBlocker(dataDir, current);
+      if (blocker) throw new HttpError(409, blocker);
       const rule = approveRule(policy, b, by);
       savePolicy(file, policy);
       return { rule, next_step: `Approved by ${by}. The proxy enforces it from the next session.` };

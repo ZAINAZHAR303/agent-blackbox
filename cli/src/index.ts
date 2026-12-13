@@ -45,7 +45,7 @@ Usage:
                                          --llm asks an LLM for a narrower draft (needs LLM_API_KEY, see below);
                                          it is validated, proof-checked, and falls back to the built-in draft.
   blackbox guard prove <rule_id>         Incident must be blocked, past sessions must still pass
-  blackbox guard approve <rule_id> --by <name> [--force]
+  blackbox guard approve <rule_id> --by <name>
                                          Make a proven rule live. Needs a named human.
 
 Timeline UI:
@@ -294,10 +294,14 @@ async function main(argv: string[]): Promise<void> {
       if (sub === "approve") {
         const id = rest[0];
         const by = flag(rest, "--by");
-        if (!id || !by) throw new Error("usage: blackbox guard approve <rule_id> --by <your name> [--force]");
-        const blocker = approvalBlocker(root, id);
-        if (blocker && !rest.includes("--force")) throw new Error(`${blocker}. (--force skips the proof; do not.)`);
+        if (!id || !by) throw new Error("usage: blackbox guard approve <rule_id> --by <your name>");
+        if (rest.includes("--force")) throw new Error("--force was removed: a rule goes live only with a passing proof of that exact rule");
+        // Check the very rule object that will be approved and saved.
         const policy = loadPolicyIfExists(policyFile);
+        const rule = policy.rules.find((r) => r.id === id);
+        if (!rule) throw new Error(`no rule "${id}" in ${policyFile}`);
+        const blocker = approvalBlocker(root, rule);
+        if (blocker) throw new Error(blocker);
         approveRule(policy, id, by);
         savePolicy(policyFile, policy);
         print(`Rule "${id}" approved by ${by}. The proxy enforces it from the next session (it reads ${policyFile}).`);

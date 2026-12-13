@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { paths, type FalseBlock, type GuardProofReport, type IntentRecord, type PolicyFile, type Rule } from "@abb/contracts";
-import { readRecords } from "@abb/chain";
+import { paths, type FalseBlock, type GuardProofReport, type Hash, type IntentRecord, type PolicyFile, type Rule } from "@abb/contracts";
+import { hashJson, readRecords } from "@abb/chain";
 import { Evaluator, type GuardCall } from "./evaluate.js";
 
 export interface ProveOptions {
@@ -91,6 +91,7 @@ export function proveRule(opts: ProveOptions): GuardProofReport {
   const blocked = incidentDecision !== "allow";
   return {
     rule_id: rule.id,
+    rule_hash: ruleContentHash(rule),
     generated_at: new Date().toISOString(),
     incident: { session_id: incident.session_id, intent_seq: incident.seq, blocked, decision: incidentDecision },
     history: { sessions_checked: sessionsChecked, steps_checked: stepsChecked, false_blocks: falseBlocks },
@@ -126,12 +127,28 @@ export function formatProof(report: GuardProofReport): string {
 }
 
 /**
- * Gate for `guard approve`: a rule may only go live with a passing proof on file.
- * Returns null when OK, or the reason it is refused.
+ * Hash of what a rule enforces: every field except the approval fields (status,
+ * approved_by, approved_at), which approving changes. RFC 8785 canonical JSON, SHA-256.
  */
-export function approvalBlocker(dataDir: string, ruleId: string): string | null {
+export function ruleContentHash(rule: Rule): Hash {
+  const { status: _status, approved_by: _by, approved_at: _at, ...content } = rule;
+  return hashJson(content);
+}
+
+/**
+ * Gate for every approval (CLI and UI): `rule` is the rule exactly as it will go live.
+ * It may only go live with a passing proof of THAT rule on file: the proof must name its
+ * content hash, so a rule edited after its proof (or a proof of a different rule with the
+ * same id) is refused. Returns null when OK, or the reason it is refused. No override.
+ */
+export function approvalBlocker(dataDir: string, rule: Rule): string | null {
+  const ruleId = rule.id;
   const proof = readGuardProof(dataDir, ruleId);
   if (!proof) return `no guard proof for "${ruleId}". Run: blackbox guard prove ${ruleId}`;
+  if (!proof.rule_hash) return `the guard proof for "${ruleId}" predates rule hashing, so it cannot vouch for this exact rule. Run: blackbox guard prove ${ruleId}`;
+  if (proof.rule_hash !== ruleContentHash(rule)) {
+    return `rule "${ruleId}" changed after it was proved (the proof covers a different version). Run: blackbox guard prove ${ruleId}`;
+  }
   if (!proof.passed) return `the guard proof for "${ruleId}" did not pass (${proof.history.false_blocks.length} false block(s), incident ${proof.incident.blocked ? "blocked" : "NOT blocked"})`;
   return null;
 }

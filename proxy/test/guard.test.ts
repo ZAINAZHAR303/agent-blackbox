@@ -194,12 +194,15 @@ test("an evaluator error fails closed", async () => {
   assert.deepEqual((records[1] as IntentRecord).guard, { decision: "deny", rule_id: "guard-error" });
 });
 
-test("loadGuard: no policy means allow-all; a configured policy without an evaluator refuses to start", async () => {
+test("loadGuard: no policy yet means allow-all, but a configured policy file that is missing refuses to start", async () => {
   const dir = tmp("abb-loadguard-");
   assert.equal(await loadGuard(parseConfig({ servers: { t: { transport: "stdio", command: "x" } } }, dir)), allowAll);
-  assert.equal(
-    await loadGuard(parseConfig({ servers: { t: { transport: "stdio", command: "x" } }, policy_file: "missing.yaml" }, dir)),
-    allowAll,
+  // Default location (<data dir>/policies/rules.yaml) with no rules approved yet: allow-all.
+  assert.equal(await loadGuard(parseConfig({ servers: { t: { transport: "stdio", command: "x" } } }, dir), dir), allowAll);
+  // Explicitly configured but missing (typo, unmounted volume): fail closed.
+  await assert.rejects(
+    loadGuard(parseConfig({ servers: { t: { transport: "stdio", command: "x" } }, policy_file: "missing.yaml" }, dir)),
+    /is configured but does not exist/,
   );
 
   writeFileSync(join(dir, "rules.yaml"), "version: 1\nrules: []\n");

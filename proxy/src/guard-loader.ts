@@ -31,7 +31,15 @@ export async function loadGuard(config: LoadedConfig, dataDir?: string): Promise
   const file = configured ?? (dataDir ? join(paths.policiesDir(dataDir), "rules.yaml") : null);
   if (!file) return allowAll;
   if (!existsSync(file)) {
-    log(`no policy file at ${file}; running without rules`);
+    // An explicitly configured policy_file that is missing (typo, unmounted volume, failed
+    // deploy) must not silently mean "no rules": refuse to start.
+    if (configured) {
+      throw new Error(
+        `policy_file ${file} is configured but does not exist. Refusing to run without the expected guard rules ` +
+          `(fix the path, or remove policy_file to use ${dataDir ? join(paths.policiesDir(dataDir), "rules.yaml") : "the default"}).`,
+      );
+    }
+    log(`no policy file at ${file} (the default location); running without rules until one is approved`);
     return allowAll;
   }
   const mod = (await import("@abb/guard")) as Record<string, unknown>;
