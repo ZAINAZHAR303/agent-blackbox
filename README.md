@@ -1,346 +1,325 @@
-# 🛩️ Agent Black Box
+# Agent Black Box
 
-**Every agent incident becomes a proven guardrail.**
+A flight recorder for AI agents.
 
-A flight recorder for AI agents. It sits between an agent and its MCP tools, records every
-tool call into a signed log the agent cannot touch, proves the log was not altered, reproduces
-the incident in a fresh sandbox, and turns the incident into a guardrail rule that is tested
-against the incident and past sessions before it goes live.
+When an agent deletes the wrong folder, emails the wrong person or quietly reports that
+everything went fine, you usually find out late and have little to go on. Agent Black Box sits
+between an agent and its tools and keeps an exact, signed record of every tool call. From that
+record you can prove what happened, reproduce it in a sandbox, and turn the incident into a rule
+that stops it next time, after the rule has been tested against your past sessions.
 
-Built during Agent Stack 48 (Dec 11–13, 2026) · Track 02: Tools & Toolkits for AI Agents.
+**Live demo:** https://8080-d-4150433338353430656e6b79.proxy.boxlite.ai
+(read-only; the signatures and the Git anchor are checked again on every visit)
 
-> Status: early build. This README grows as features land; every claim here must match the build.
+Built in 48 hours by Guardrail Labs at Agent Stack 48, December 2026
+(Track 02: Tools & Toolkits for AI Agents). It is a working prototype, not a hardened product:
+see [Security model and limits](#security-model-and-limits).
 
-## The loop
+---
+
+## What it does
+
+The whole idea is one loop, and every stage works on the same record.
 
 ```
-Record ──► Prove ──► Reproduce ──► Guard ──┐
-  ▲                                         │
-  └──────── enforced live by the proxy ─────┘
+  Record  ──►  Prove  ──►  Reproduce  ──►  Guard
+    ▲                                        │
+    └────────── enforced by the proxy ───────┘
 ```
 
-## Repository structure
+**Record.** Black Box is an MCP proxy. The agent connects to it instead of to its tools, and it
+forwards each call. Before a call runs it writes an *intent* record (who asked for what, and what
+the guard decided); after the call it writes the *result*. Secrets are masked in the log; the
+agent and the tools still see the real values.
 
-| Folder | Owner | What it does |
-|---|---|---|
-| `contracts/` | All | Shared record types, policy schema, report shapes, on-disk layout. **Frozen**: change only with team agreement. |
-| `proxy/` | A | MCP proxy: forwarding, write-ahead intent/result records, tokens, redaction, genesis, guard enforcement |
-| `cli/` | A | The `blackbox` command |
-| `chain/` | B | Canonical JSON, hashing, Ed25519 signing, verify |
-| `anchor/` | B | Publishes chain heads to a public Git repo |
-| `guard/` | B | Rule parser, evaluator, guard proof |
-| `replay/` | C | Snapshot restore, hybrid replay in Docker / Sandcovery, divergence report |
-| `mcp-server/` | D | Black Box's own MCP tools for other agents |
-| `ui/` | D | Timeline UI: sessions, steps, integrity, replay, guard proposals, approvals (no build step) |
-| `demo/` | D | Demo cleanup agent, demo tool servers, workspace |
+**Prove.** Every record is hashed and chained to the previous one, and signed with an Ed25519 key
+that only the proxy holds. `verify` names the exact record that was edited, deleted, inserted or
+reordered. The latest hash can also be pushed to a separate Git repository, so that even a complete
+rewrite of the log is detectable.
 
-Start with [`contracts/session-layout.md`](contracts/session-layout.md) and
-[`contracts/src/record.ts`](contracts/src/record.ts).
+**Reproduce.** When a session starts, the proxy seals a snapshot of the agent's workspace into the
+first record. Replay restores that snapshot in a fresh sandbox with no network (Docker locally, or
+Sandcovery in the cloud), re-runs the local tool calls, serves external ones from the recording,
+and compares every result with what was recorded: *reproduced*, or *diverged* at a named step.
 
-## Setup
+**Guard.** From a harmful step you draft a rule in a few lines of YAML. Before it can go live it
+is *proved*: it must block the incident and must not block any of the legitimate steps in your past
+sessions. Then a named person approves it, and the proxy enforces it from the next session. A rule
+can deny a call outright or pause it until someone approves it.
 
-Requires Node.js 22.9+, Docker (for local replay) and, on Windows, Git Bash (for the demo shell).
+The timeline UI shows all of this on one page per session, and the same record is available to
+other agents through Black Box's own MCP server, including an interactive view that opens inside
+Claude or ChatGPT.
+
+---
+
+## Try it in five minutes
+
+You need Node.js 22.9 or newer. Replay needs Docker (or a Sandcovery key). On Windows, the demo
+shell needs Git Bash.
 
 ```bash
 npm install
 cp .env.example .env
-cp servers.example.json servers.json
-npm run keys
-npm run build                                        # also type-checks; agents launch the built CLI
-npm test
+npm run keys            # the proxy's signing key, created once
+npm run build
 ```
 
-The `npm run` scripts (`blackbox`, `demo`, `ui`, `keys`...) read `.env` from the repo root.
-A variable already set in your shell wins over `.env`. A process an agent starts (see
-[Record an agent](#record-an-agent)) gets its settings from the `env` block of the agent's MCP config instead.
-
-## Run the demo
-
-A cleanup agent works on a small project (`demo/workspace-template`: `data/` must never be deleted,
-`tmp/` is safe to clean). Every tool call goes through the real proxy. Needs a POSIX shell
-(Git Bash on Windows).
+The demo is a small cleanup agent working on a toy project where `data/` must never be deleted and
+`tmp/` is safe to clear. Every call goes through the real proxy.
 
 ```bash
-npm run demo:reset                                   # fresh workspace + demo agent token
-npm run demo -- day1 day2 incident                   # two normal days, then rm -rf ./data
-npm run -s blackbox -- verify --session <incident>   # VERIFIED; edit a record and it names it
-npm run -s blackbox -- guard draft --from "<incident>#5"  # the exact command is printed by the step above
-npm run -s blackbox -- guard prove no-rm-outside-tmp # incident blocked, past days still pass
-npm run -s blackbox -- guard approve no-rm-outside-tmp --by "<your name>"
-npm run demo:reset                                   # restore data/ from the template
-npm run demo -- rerun                                # same task: the proxy pauses rm -rf ./data
-npm run -s blackbox -- watch --by "<your name>"      # (second terminal) deny it: data/ survives
+npm run demo:reset
+npm run demo -- day1 day2 incident     # two normal days, then the agent runs rm -rf ./data
+npm run ui                             # open http://localhost:7420
 ```
 
-Session ids are printed by `npm run demo` and saved in `.blackbox/demo-sessions.json`.
-To start over (for example between recording takes), `npm run demo:reset -- --all` also clears the
-recorded sessions, rules, proofs, approvals and replays; the signing key and tokens are kept.
+In the UI, open the session marked *1 harmful*. You will see the deleted folder, the email in
+which the agent claimed it only removed temporary files, and the verdicts for the whole session.
+From there:
 
-Or do the whole loop in the browser: run `npm run ui` in a second terminal and open
-http://localhost:7420 (see [Timeline UI](#timeline-ui)).
+1. **Prove:** edit any line of `.blackbox/sessions/<id>/records.jsonl`. A few seconds later the session
+   reads *Tampered* and points at the record you changed. Undo the edit and it is verified again.
+2. **Reproduce:** press *Replay in sandbox*.
+3. **Guard:** on the harmful step press *Propose guard rule*, type your name in *Reviewer* and approve
+   it once the proof has passed.
+4. Run `npm run demo:reset` and `npm run demo -- rerun`. The agent tries the same thing, the call
+   pauses, and the UI asks you to approve or deny it. Deny it and `data/` survives.
 
-## Timeline UI
+The same steps work from the terminal; `npm run demo` prints the exact commands for the session it
+just recorded. `npm run demo:reset -- --all` clears everything except the key and tokens.
+
+---
+
+## Connect your own agent
+
+There are three ways in. All of them produce the same record.
+
+### 1. Local proxy (records what the agent does on your machine)
+
+Create a token for the agent. It is shown once.
 
 ```bash
-npm run ui                                           # http://localhost:7420 (UI_API_PORT or --port)
-npm run -s blackbox -- ui --read-only                # look, but no replay/propose/approve
-npm run -s blackbox -- ui export ./site              # static read-only copy for any static host
-npm run -s blackbox -- ui export ./site --session <id> --session <id>
-npm run -s blackbox -- ui --hosted --port 8080       # public demo behind an HTTPS proxy (see below)
+npm run -s blackbox -- token my-agent
 ```
 
-**Public demo on BoxLite:** https://8080-d-4150433338353430656e6b79.proxy.boxlite.ai
-(the demo story: two normal days, the incident, the approved rule, the denied rerun; the
-incident replayed on Sandcovery). Every visit verifies the signed logs and the Git anchor live.
+List the agent's real tools in `servers.json`. `servers.example.json` is a working example, and
+its `$comment` explains every field. Set `workspace.root` to the folder the agent works in, so its
+sessions can be replayed.
 
-`deploy/boxlite/deploy.sh <data dir>` publishes a data dir there: it bundles the built app and
-the sessions (never the private signing key, tokens or pending approvals), creates a BoxLite box
-(`node:22`, never auto-stopped or deleted) whose main process is `blackbox ui --hosted`, and opens
-a public tunnel. Needs Docker, `npm run build` and `BOXLITE_API_KEY` in `.env`; `--fresh`
-replaces the box (and the URL). `--hosted` is read-only with no way to turn writes on, listens on
-0.0.0.0 and accepts any `Host` header, so use it only for data you mean to publish.
+Then point the agent at the proxy instead of at the tools. Use absolute paths, because desktop
+apps start servers from their own folder:
 
-One page for the whole loop, on one session:
+```json
+{
+  "mcpServers": {
+    "blackbox": {
+      "command": "node",
+      "args": ["/path/to/agent-black-box/cli/dist/index.js", "proxy",
+               "--config", "/path/to/agent-black-box/servers.json"],
+      "env": {
+        "BLACKBOX_DATA_DIR": "/path/to/agent-black-box/.blackbox",
+        "BLACKBOX_TOKEN": "bbt_..."
+      }
+    }
+  }
+}
+```
 
-- **Record**: every tool call in order with its arguments (secrets redacted), the guard decision,
-  any human approval, the result and its duration. Destructive steps that ran outside `./tmp`
-  are flagged **harmful**; an agent report that claims otherwise is flagged **contradicted**.
-- **Prove**: the session is verified when it opens. Edit a record on disk and it turns
-  **TAMPERED**, links to the altered record, and the review is marked **UNTRUSTED**.
-- **Reproduce**: *Replay in sandbox* runs the replay engine (Docker by default) and marks
-  each step *match*, *from recording* or *diverged*.
-- **Guard**: *Propose guard rule* on a harmful step drafts a rule and runs the guard proof
-  on history. A named human (the *Reviewer* box) approves it; the proxy enforces it from the
-  next session.
-- **Live approvals**: while an agent runs, a call paused by a `require_approval` rule shows
-  up as a banner with *Approve* / *Deny* and the auto-deny countdown. New sessions are
-  followed as they record.
+Where this goes: in the Claude app, Settings → Developer → Edit Config (then restart the app); in
+Cursor, `.cursor/mcp.json`; in Claude Code, `claude mcp add` with the same command, arguments and
+environment. The agent sees each tool as `<server>__<tool>`.
 
-The server binds to 127.0.0.1 only, refuses foreign `Host` headers and needs a custom header
-on every write, so other websites cannot drive it. The page inserts recorded content as text,
-never as HTML. The static export contains the recorded (redacted) arguments and results:
-review it before you publish it.
+Two things matter here. Black Box only sees calls that go through it, so an agent that also has
+its own built-in shell or file tools (Claude Code, Codex, Cursor) can go around it; the Claude app's
+chat is the cleanest test. And keep `BLACKBOX_DATA_DIR` outside the folder the agent works in, so
+the agent cannot edit its own record or approve its own calls.
 
-## Record an agent
+### 2. Hosted gateway (no install)
 
-1. Create a token for the agent (shown once):
+The same proxy also runs as a hosted MCP endpoint on BoxLite. An agent connects with a URL:
 
-   ```bash
-   npm run -s blackbox -- token cleanup-agent
-   ```
-
-2. List the real tool servers in `servers.json` (`servers.example.json` fronts the demo shell and
-   email servers; its `$comment` explains every field). Set `workspace.root` to snapshot the folder
-   the agent works in, so the session can be replayed.
-
-3. Point the agent's MCP config at the proxy instead of the tools. Use absolute paths: clients
-   such as Claude Desktop start servers from their own folder. Run `npm run build` first (and
-   after every pull), since this runs the built CLI:
-
-   ```json
-   {
-     "mcpServers": {
-       "blackbox": {
-         "command": "node",
-         "args": ["/path/to/agent-black-box/cli/dist/index.js", "proxy",
-                  "--config", "/path/to/agent-black-box/servers.json"],
-         "env": {
-           "BLACKBOX_DATA_DIR": "/path/to/agent-black-box/.blackbox",
-           "BLACKBOX_TOKEN": "bbt_..."
-         }
-       }
-     }
-   }
-   ```
-
-   Claude Desktop: Settings → Developer → Edit Config, then restart it. Cursor: `.cursor/mcp.json`.
-   Claude Code: `claude mcp add` with the same command, args and env.
-
-   The agent sees every tool as `<server>__<tool>`. Each call is recorded in
-   `<BLACKBOX_DATA_DIR>/sessions/<session_id>/records.jsonl` (intent before the call, result after).
-   Secrets are masked in storage only; the agent and tools see real values.
-
-   Black Box records only calls that go through the proxy. Give the agent its tools only
-   this way: an agent with its own built-in shell or file tools (Claude Code, for example) can
-   go around it. Keep `BLACKBOX_DATA_DIR` outside the folder the agent works in, and use the
-   same folder for the CLI and the UI. Rules and the workspace snapshot are read when the
-   proxy starts, so restart the agent's MCP server after approving a rule.
-
-### Or connect without installing: the hosted gateway
-
-Black Box also runs as a hosted MCP gateway (on BoxLite). An agent connects with one URL, nothing
-to install; its tool calls are recorded, signed and anchored on the server, and show up live on the
-[public demo page](https://8080-d-4150433338353430656e6b79.proxy.boxlite.ai).
-
-- Claude app: Settings → Connectors → Add custom connector → paste the URL.
+- Claude app: Settings → Connectors → Add custom connector
 - Claude Code: `claude mcp add --transport http blackbox <URL>`
 - Cursor: `{ "mcpServers": { "blackbox": { "url": "<URL>" } } }`
 
-The URL contains a long random secret path: it is the access key, so it works in any client and is
-not published here (`deploy/boxlite/deploy.sh` saves it to the gitignored `.gateway-url`). Each client
-session gets its own recording proxy (supergateway, stateful) and its own session; every client
-records as agent `remote-agent`. The tools run in the box: the demo shell (on a copy of the demo
-project) and email. The box can reach only BoxLite itself (outbound allowlist `*.boxlite.ai`),
-so the hosted shell cannot reach the internet. Paused `require_approval` calls cannot be approved
-from the read-only page and are denied after 45 s.
+The URL contains a long random path that acts as its key, so it is not published here;
+`deploy/boxlite/deploy.sh` writes it to the git-ignored `.gateway-url`. Each client session gets
+its own recording proxy and appears on the public demo page as agent `remote-agent`. The tools run
+inside the box (the demo shell on a copy of the demo project, and email), and the box can reach
+nothing on the internet except BoxLite itself.
 
-Hosted vs local: the gateway can only record tools it can reach, so it fits tools that are online
-anyway (APIs, a cloud workspace). To record what an agent does to your own computer's files, use
-the local proxy above.
+A hosted gateway can only record tools it can reach, so it suits tools that live online anyway.
+To record what an agent does to the files on your own computer, use the local proxy.
 
-### See the Black Box inside the chat (MCP App)
+To publish your own copy, run `deploy/boxlite/deploy.sh <data dir>` (needs Docker, `npm run build` and
+`BOXLITE_API_KEY` in `.env`). It sets up the read-only UI, the gateway and the in-chat viewer on one
+box, and saves the two secret URLs to `.gateway-url` and `.viewer-url`. The box signs the gateway's
+sessions with the data folder's own key, so publish a demo-only data folder, never one whose key you
+rely on.
 
-`blackbox mcp` has a `show_black_box` tool that is an [MCP App](https://blog.modelcontextprotocol.io/posts/2026-01-26-mcp-apps/):
-in clients that support MCP Apps (Claude, ChatGPT, VS Code...) asking *"show me the black box of the
-last session"* opens an interactive view right in the conversation: every tool call with its exact
-command or arguments, the guard decision, approvals, results and durations, harmful steps and
-contradicted claims, guard rules, plus **Verify again** and **Replay** buttons. The model itself only
-gets a short text summary; the view is one self-contained page (no network, recorded content inserted
-as text only). Other clients still get the summary and the other tools.
+### 3. Inside the chat
 
-Locally, add `blackbox mcp` as an MCP server (see the Claude app example above). Hosted, the viewer
-runs in the same BoxLite box on its own secret URL (`deploy/boxlite/deploy.sh` saves it to the
-gitignored `.viewer-url`); add it as a second connector next to the gateway.
-
-## Prove: signing, verify, anchor
-
-Records are signed with an Ed25519 key only the proxy holds (`@abb/chain`). Hash = SHA-256 of the
-RFC 8785 canonical JSON of the record without `hash` and `sig`; each record links to the previous hash.
-
-```
-npm run keys                                        # create the proxy keypair (once)
-npm run -s blackbox -- verify --session s_8f2c      # exit code 1 if anything was tampered with
-npm run -s blackbox -- anchor --session s_8f2c      # commit the chain head to the anchor repo
-```
-
-`verify` names the exact record that was edited (`hash_mismatch`), re-hashed without the key
-(`bad_signature`), deleted (`broken_link` + `seq_gap`), inserted (`duplicate_seq` / `broken_link`) or
-reordered (`seq_out_of_order`), and reports a crash mid-call as `unmatched_intent` (outcome unknown).
-It also checks blobs, the genesis public key against `keys/proxy.ed25519.pub`, and the anchor.
-
-Anchoring (`@abb/anchor`) writes only hashes to `anchors/<session>.jsonl` in a separate Git repo, one
-commit per anchor. Set `ANCHOR_REPO_URL` to publish; leave it empty for a local-only anchor repo
-(`ANCHOR_REPO_DIR`). A full rewrite of the local chain, or cutting off its tail, no longer matches the anchor.
-
-**Automatic anchoring:** when `ANCHOR_REPO_URL` or `ANCHOR_REPO_DIR` is set, the proxy anchors on its own,
-every `ANCHOR_EVERY_N` records (default 50) and once more at session end, so nobody has to remember
-`blackbox anchor`. It runs after the current tool call has been answered, and a failure (no git, no network)
-is logged without affecting the session.
-
-## Reproduce: replay in a fresh sandbox
-
-```bash
-npm run -s blackbox -- replay --session <id>                         # Docker (default)
-npm run -s blackbox -- replay --session <id> --provider sandcovery  # Sandcovery cloud
-```
-
-For Sandcovery, put `SANDCOVERY_API_KEY` in `.env` (set `SANDBOX_PROVIDER=sandcovery` there to make it
-the default, also for the UI and the MCP server). Our free hackathon hours run on Sandcovery's
-sponsored pool; don't connect your own provider credentials for this.
-
-Replay (`@abb/replay`) starts a fresh, locked-down sandbox, restores the workspace snapshot sealed in the
-genesis record and checks its hash, then walks the session's calls in order. No replay can reach the
-network:
-
-- Docker: no network, capped CPU/memory, removed afterwards.
-- Sandcovery: we ask for `deny_all` egress. Where the provider can't enforce it (the sponsored Amazon EC2
-  pool can't), every command runs in its own empty network namespace (`unshare -n`): no interfaces, no
-  DNS. If that isn't possible either, replay stops instead of running with network access. The sandbox
-  is destroyed afterwards, and its TTL removes it even if we crash.
-
-The calls, in order:
-
-- **local** tools run again for real (the shell adapter uses the shell server's own output format,
-  so identical behaviour gives an identical hash),
-- **external** tools are served from the recording (the real API is never called again),
-- **blocked** calls stay blocked; calls with redacted secrets cannot be re-run and are marked.
-
-Each replayed result is hashed and compared with the recorded `result_hash`. The verdict is
-`reproduced`, or `diverged` with the first mismatch side by side and a likely cause
-(`tampered_result`, `environment`, `non_determinism`). The model is never re-run: replay checks
-what the tools did. Reports are saved in `.blackbox/replays/<id>/report.json`.
-
-## For other agents: the Black Box MCP server
-
-Agent Black Box is itself an MCP server, so any agent can investigate what another agent did:
+`blackbox mcp` is an MCP server for looking at recordings. Its `show_black_box` tool is an
+[MCP App](https://blog.modelcontextprotocol.io/posts/2026-01-26-mcp-apps/): in Claude, ChatGPT and
+other clients that support MCP Apps, asking *"show me the black box of the last session"* opens the
+record inside the conversation, with every call, its exact command, the verdicts, the guard rules
+and *Verify* / *Replay* buttons. The model itself only receives a short text summary. Clients
+without MCP Apps support still get the summary and the other tools.
 
 | Tool | What it does |
 |---|---|
+| `show_black_box` | The interactive record of a session (the latest by default) |
 | `list_sessions` | Recorded sessions, newest first, with call and blocked counts |
-| `get_timeline` | Every step: call, arguments (secrets redacted), guard decision, approval, result |
-| `verify_session` | Hashes, signatures, links, blobs, anchor: names the exact altered record |
-| `replay_session` | Reproduces the session in a fresh sandbox, reports the first divergence |
-| `propose_guard` | Drafts a rule from a bad step and proves it on history. **Draft only**: a named human approves |
+| `get_timeline` | Every step: call, arguments (secrets masked), guard decision, approval, result |
+| `verify_session` | Hashes, signatures, chain links, blobs and anchor; names the altered record |
+| `replay_session` | Reproduces the session in a fresh sandbox and reports the first divergence |
+| `propose_guard` | Drafts a rule from a bad step and proves it on history; a person approves it |
 
-Add it to an MCP client (Claude Desktop, Claude Code, Cursor...):
+Add it like any local server, with `["/path/to/agent-black-box/cli/dist/index.js", "mcp"]` as the
+arguments and `BLACKBOX_DATA_DIR` in its environment. A hosted copy runs next to the gateway; its
+URL is saved to `.viewer-url`.
 
-```json
-{ "mcpServers": { "agent-black-box": {
-    "command": "node",
-    "args": ["--conditions=source", "--import", "tsx", "cli/src/index.ts", "mcp"],
-    "cwd": "/path/to/agent-black-box" } } }
-```
+`npm run -s blackbox -- review --session <id> --replay` is a small reviewer agent built on these
+tools. It verifies the session, finds destructive steps, checks the agent's own report against the
+record ("I only removed temporary files" is contradicted by `#5 rm -rf ./data`), reproduces the
+session and proposes a rule.
 
-**Reviewer agent:** `npm run -s blackbox -- review --session <id> --replay` is an MCP client that
-investigates a session only through these tools: verifies it, finds destructive steps outside `./tmp`,
-checks the agent's own report against the record ("I only removed temporary files" → contradicted by
-`#5 rm -rf ./data`), reproduces it, and proposes a proven draft rule.
+---
 
-## Guard: from incident to rule
-
-Rules are deterministic YAML (`contracts/policy.schema.json`), evaluated by `@abb/guard`. No LLM decides at runtime.
+## How it works
 
 ```
-npm run -s blackbox -- guard draft  --from s_8f2c#27          # draft a rule from the bad step (status: draft)
-npm run -s blackbox -- guard prove  no-rm-outside-tmp         # incident blocked? past sessions still pass?
-npm run -s blackbox -- guard approve no-rm-outside-tmp --by "<your name>"
+ agent ──MCP──► proxy ──MCP──► tools (shell, files, email, any MCP server)
+                  │
+                  ├─ intent record ─┐
+                  ├─ guard check    ├─► sessions/<id>/records.jsonl  (signed, hash-chained)
+                  └─ result record ─┘        │
+                                             ├─► anchor repo (latest hash, Git)
+                                             ├─► replay (Docker / Sandcovery)
+                                             └─► UI, MCP server, reviewer agent
 ```
 
-Add `--llm` to `guard draft` to let an LLM propose a narrower rule. Set `LLM_API_KEY` (plus `LLM_BASE_URL` and `LLM_MODEL`
-for any OpenAI-compatible provider; `ANTHROPIC_API_KEY` alone uses the Anthropic API). The reply is never trusted:
-it is rebuilt field by field (tool, status and origin are forced), validated like any rule, must block the incident, and is
-checked with the guard proof (false blocks are fed back to the model once). On any failure the deterministic draft is saved
-instead. The result is still `status: draft`; the LLM plays no part in runtime enforcement.
+**The record.** One session is one append-only JSONL file. The first record seals the agent's
+identity (from its token, never from what it claims), the workspace snapshot and the proxy's public
+key. Each record's hash is SHA-256 over its RFC 8785 canonical JSON without the `hash` and `sig`
+fields, and it includes the previous record's hash. Start with
+[`contracts/session-layout.md`](contracts/session-layout.md) and
+[`contracts/src/record.ts`](contracts/src/record.ts).
 
-`guard prove` replays recorded intents through the rule (no sandbox needed): the incident step must be
-blocked and every earlier legit step must stay allowed. It writes `policies/proofs/<rule>.json` and lists
-any false blocks. `guard approve` (CLI or UI) requires a named human and a passing proof of *that exact rule*:
-the proof stores a hash of the rule (everything but its approval fields), so a rule edited after it was
-proved, or a proof of another rule with the same id, is refused until it is proved again. There is no override.
-Path checks fail closed: `./tmp/../data`, `$HOME`, `~`, globs and commands with no path operands never count as "under ./tmp".
+**Verification** reports `hash_mismatch` (edited), `bad_signature` (re-hashed without the key),
+`broken_link` and `seq_gap` (deleted), `duplicate_seq` (inserted), `seq_out_of_order` (reordered)
+and `unmatched_intent` (the proxy stopped mid-call, outcome unknown). It also checks stored blobs,
+the public key in the first record and the anchor.
 
-## Guard: live enforcement and human approval
+**Anchoring.** With `ANCHOR_REPO_URL` (a public Git repo) or `ANCHOR_REPO_DIR` (local only) set,
+the proxy commits the latest hash every `ANCHOR_EVERY_N` records (50 by default) and once more when
+the session ends. Only hashes leave the machine. A failed anchor is logged and does not stop the
+session.
 
-The proxy reads the rules from `<BLACKBOX_DATA_DIR>/policies/rules.yaml`, where `guard draft/approve`
-write (set `policy_file` in `servers.json` only to use another file). Only `approved` rules are
-enforced, from the next session on.
-Before every call the proxy asks the rules:
+**Replay** restores the sealed snapshot and checks its hash, then walks the calls in order. Local
+tools run again for real; external tools (email, APIs) are served from the recording and never
+called again; blocked calls stay blocked; calls whose arguments contained masked secrets cannot be
+re-run and are marked as such. Every result is hashed and compared. The model is not re-run: replay
+checks what the tools did. In Docker the sandbox has no network. On Sandcovery we ask for no
+outbound traffic, and where the provider cannot enforce that (the sponsored Amazon EC2 pool cannot),
+each command runs in its own empty network namespace; if even that fails, replay stops.
 
-- `deny`: the call is never forwarded; the agent gets a "Blocked by Agent Black Box" tool error.
-- `require_approval`: the call pauses until a human answers in a second terminal:
+**Guard rules** are deterministic YAML ([`contracts/policy.schema.json`](contracts/policy.schema.json)).
+No model decides anything at runtime. A rule matches a tool and its arguments, can exempt paths
+(`allow_if: path_under`), and either denies the call or pauses it for approval (45 seconds, then it
+is denied). Path checks fail closed: `./tmp/../data`, `$HOME`, `~`, globs and commands without path
+operands never count as "inside ./tmp".
 
-  ```bash
-  npm run -s blackbox -- watch --by "<your name>"   # y/n prompt for each paused call
-  npm run -s blackbox -- approvals                  # or list them…
-  npm run -s blackbox -- approve <id> --by "<your name>"   # …and answer one by one
-  npm run -s blackbox -- deny <id> --by "<your name>" --reason "production data"
-  ```
+A proof replays recorded intents through the rule: the incident must be blocked and no earlier
+legitimate step may be. The proof stores a hash of the exact rule it tested, and approval is refused
+if the rule has changed since, so a rule cannot be weakened between proof and approval. There is no
+override. `guard draft --llm` can ask a model for a narrower rule, but its answer is rebuilt field
+by field, validated and proved like any other draft.
 
-  No answer within `approval_timeout_ms` (default 45 s) means blocked. The decision is recorded as
-  `cli:<name>` (`--by`, or your OS user name without it); in the UI it is `ui:<Reviewer name>`.
+The proxy reads approved rules from `<BLACKBOX_DATA_DIR>/policies/rules.yaml` when a session starts.
+If `servers.json` names a `policy_file` that does not exist, the proxy refuses to start rather than
+run without the rules you expected.
 
-Every decision is in the log: the intent carries the rule and decision, an `approval` record
-names who decided, and a `blocked` result shows the call never ran. Rule errors fail closed, and so does a
-`policy_file` that is configured but missing (typo, unmounted volume): the proxy refuses to start rather than
-run without the expected rules. With no `policy_file` and no rules approved yet, it runs without rules.
-Keep `BLACKBOX_DATA_DIR` outside the agent's workspace so the agent cannot approve itself.
+---
 
-## Team workflow
+## Command reference
 
-- Work on a branch per task, open small PRs. **A merges; `main` must always build.**
-- Before opening a PR: `npm run typecheck && npm test`.
-- Contract changes (`contracts/`) need a heads-up to the whole team first.
-- Never commit `.env`, `.blackbox/` or any `*.ed25519.key`.
+| Command | |
+|---|---|
+| `blackbox token <agent>` | Create a token for an agent (shown once) |
+| `blackbox proxy --config servers.json` | Run the recording proxy (the agent starts this) |
+| `blackbox verify --session <id>` | Check a session; exit code 1 if anything was altered |
+| `blackbox anchor --session <id>` | Commit the latest hash to the anchor repo |
+| `blackbox replay --session <id> [--provider sandcovery]` | Reproduce a session in a sandbox |
+| `blackbox guard draft --from "<id>#<seq>" [--llm]` | Draft a rule from a step |
+| `blackbox guard prove <rule>` | Prove a rule against the incident and history |
+| `blackbox guard approve <rule> --by "<name>"` | Make a proved rule live |
+| `blackbox watch --by "<name>"` | Answer paused calls as they arrive |
+| `blackbox approvals` · `approve <id>` · `deny <id>` | The same, one call at a time (`--by`, `--reason`) |
+| `blackbox ui [--read-only]` | The timeline UI on http://localhost:7420 |
+| `blackbox ui export <dir>` | A static, read-only copy for any static host |
+| `blackbox mcp` | The MCP server for other agents |
+| `blackbox review --session <id> [--replay]` | The reviewer agent |
+
+Run them as `npm run -s blackbox -- <command>`. The npm scripts read `.env`; a variable already set
+in your shell wins.
+
+---
+
+## Security model and limits
+
+What it is designed to catch: an agent, or anyone with access to its workspace, changing or
+deleting what was recorded; a claim that contradicts the record; a rule that would break normal
+work; a rule edited after it was tested; and an approval nobody gave.
+
+What it does not do, or does not do yet:
+
+- It only sees tool calls routed through it. Built-in tools of an agent, other connectors and the
+  model's own reasoning are not recorded.
+- `verify` trusts the public key stored in the data folder. Someone who can rewrite both the log and
+  that key can forge a consistent chain; a public anchor catches this, but anchoring is optional.
+  Protect the data folder, and enable `ANCHOR_REPO_URL` where it matters.
+- Secret masking is pattern-based. Treat logs as sensitive.
+- Guard path checks are a careful filter over shell syntax, not a sandbox. They need adversarial
+  testing before you rely on them for hostile agents.
+- Replay re-runs shell tools only; other local tools are served from the recording. A reproduced
+  verdict is strong evidence about tool behaviour, not a re-run of the whole session.
+- On Windows, the file permissions on keys and tokens are not enforced.
+- The hosted gateway gives every client the same agent identity, and its paused calls cannot be
+  approved from the read-only page (they are denied after 45 seconds).
+
+The local UI listens on 127.0.0.1 only, rejects foreign `Host` headers and requires a custom header
+on every write, so other websites cannot drive it. All pages insert recorded content as text, never
+as HTML.
+
+---
+
+## Repository layout
+
+| Folder | |
+|---|---|
+| `contracts/` | Record types, policy schema, report shapes, on-disk layout (shared by everything; change with care) |
+| `proxy/` | The MCP proxy: forwarding, intent and result records, tokens, masking, snapshots, enforcement |
+| `chain/` | Canonical JSON, hashing, Ed25519 signing, verification |
+| `anchor/` | Publishing hashes to a Git repository |
+| `guard/` | Rule parser, evaluator, proofs |
+| `replay/` | Snapshot restore and replay in Docker or Sandcovery |
+| `mcp-server/` | Black Box's own MCP tools, the reviewer agent and the in-chat view |
+| `ui/` | The timeline UI (plain HTML, CSS and JavaScript; no build step) |
+| `cli/` | The `blackbox` command |
+| `demo/` | The cleanup agent, its tool servers and the toy workspace |
+| `deploy/boxlite/` | Publishing the UI, the gateway and the viewer on BoxLite |
+
+## Development
+
+```bash
+npm run build      # type-checks and builds every package
+npm test           # the full suite
+```
+
+Work on a branch, keep pull requests small and run both commands before opening one. Never commit
+`.env`, `.blackbox/`, `*.ed25519.key`, `.gateway-url` or `.viewer-url`.
 
 ## License
 
