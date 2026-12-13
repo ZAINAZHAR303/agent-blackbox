@@ -183,12 +183,24 @@ is logged without affecting the session.
 
 ```bash
 npm run -s blackbox -- replay --session <id>                         # Docker (default)
-SANDBOX_PROVIDER=sandcovery npm run -s blackbox -- replay --session <id>   # Sandcovery cloud
+npm run -s blackbox -- replay --session <id> --provider sandcovery  # Sandcovery cloud
 ```
 
-Replay (`@abb/replay`) starts a fresh, locked-down sandbox (Docker: no network, capped CPU/memory,
-removed afterwards; Sandcovery: egress denied, TTL), restores the workspace snapshot sealed in the
-genesis record and checks its hash, then walks the session's calls in order:
+For Sandcovery, put `SANDCOVERY_API_KEY` in `.env` (set `SANDBOX_PROVIDER=sandcovery` there to make it
+the default, also for the UI and the MCP server). Our free hackathon hours run on Sandcovery's
+sponsored pool; don't connect your own provider credentials for this.
+
+Replay (`@abb/replay`) starts a fresh, locked-down sandbox, restores the workspace snapshot sealed in the
+genesis record and checks its hash, then walks the session's calls in order. No replay can reach the
+network:
+
+- Docker: no network, capped CPU/memory, removed afterwards.
+- Sandcovery: we ask for `deny_all` egress. Where the provider can't enforce it (the sponsored Amazon EC2
+  pool can't), every command runs in its own empty network namespace (`unshare -n`): no interfaces, no
+  DNS. If that isn't possible either, replay stops instead of running with network access. The sandbox
+  is destroyed afterwards, and its TTL removes it even if we crash.
+
+The calls, in order:
 
 - **local** tools run again for real (the shell adapter uses the shell server's own output format,
   so identical behaviour gives an identical hash),

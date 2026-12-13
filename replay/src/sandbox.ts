@@ -20,6 +20,8 @@ export interface ExecOptions {
 export interface Sandbox {
   readonly id: string;
   readonly runtime: "docker" | "sandcovery";
+  /** How the network is cut off: by the provider/runtime, or per command in an empty network namespace. */
+  readonly isolation?: "provider" | "namespace";
   /** Runs argv directly (no host shell). Never throws for a failing command. */
   exec(argv: string[], opts?: ExecOptions): Promise<ExecResult>;
   /** Writes bytes to an absolute path inside the sandbox. */
