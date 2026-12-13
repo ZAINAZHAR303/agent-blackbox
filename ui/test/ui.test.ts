@@ -12,7 +12,7 @@ import { INCIDENT, recordSession } from "../../replay/test/helpers.js";
 const RM_SEQ = 3;
 const EMAIL_SEQ = 7;
 
-async function withUi(dataDir: string, opts: { readOnly?: boolean }, fn: (base: string) => Promise<void>) {
+async function withUi(dataDir: string, opts: { readOnly?: boolean; hosted?: boolean; host?: string }, fn: (base: string) => Promise<void>) {
   const { server, url } = await startUiServer({ dataDir, port: 0, env: {}, ...opts });
   try {
     await fn(url);
@@ -87,6 +87,35 @@ test("the UI API is local-only and refuses cross-site or unauthenticated writes"
     const res = await call(base, `/api/sessions/${sessionId}/guard`, { json: { seq: RM_SEQ } });
     assert.equal(res.status, 403);
     assert.match(res.body.error, /read-only/);
+  });
+});
+
+test("hosted mode (public demo behind a proxy): any Host header, but never a write", async () => {
+  const { dataDir, sessionId } = await recordSession(INCIDENT);
+  // Bound to 127.0.0.1 here so the test opens nothing on the network; hosted defaults to 0.0.0.0.
+  await withUi(dataDir, { hosted: true, readOnly: false, host: "127.0.0.1" }, async (base) => {
+    const viaProxy = await new Promise<{ status: number; body: string }>((resolve, reject) => {
+      const req = request(`${base}/api/sessions/${sessionId}/verify`, { headers: { host: "7420-abc.proxy.boxlite.ai" } }, (res) => {
+        let body = "";
+        res.on("data", (c) => (body += c));
+        res.on("end", () => resolve({ status: res.statusCode ?? 0, body }));
+      });
+      req.on("error", reject);
+      req.end();
+    });
+    assert.equal(viaProxy.status, 200, viaProxy.body);
+    assert.equal((JSON.parse(viaProxy.body) as { verdict: string }).verdict, "VERIFIED");
+    assert.deepEqual((await call(base, "/api/info")).body, { mode: "hosted" });
+    // readOnly: false cannot switch writes back on.
+    for (const [path, json] of [
+      [`/api/sessions/${sessionId}/guard`, { seq: RM_SEQ }],
+      [`/api/sessions/${sessionId}/replay`, {}],
+      ["/api/rules/no-rm-outside-tmp/approve", { by: "mallory" }],
+      [`/api/approvals/${sessionId}-${RM_SEQ}`, { decision: "approved", by: "mallory" }],
+    ] as const) {
+      const res = await call(base, path, { json });
+      assert.equal(res.status, 403, path);
+    }
   });
 });
 

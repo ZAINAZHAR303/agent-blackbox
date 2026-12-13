@@ -50,6 +50,8 @@ Usage:
 
 Timeline UI:
   blackbox ui [--port 7420] [--read-only] Open the timeline UI on http://localhost:7420 (local only)
+  blackbox ui --hosted [--port 7420]     Public demo behind an HTTPS proxy: read-only, listens on
+                                         0.0.0.0, any Host header. Only for data you mean to publish
   blackbox ui export <dir> [--session <id>]...
                                          Freeze sessions into a static, read-only site for hosting
 
@@ -180,8 +182,10 @@ async function main(argv: string[]): Promise<void> {
       const portArg = flag(args, "--port") ?? process.env.UI_API_PORT;
       const port = portArg ? Number(portArg) : DEFAULT_UI_PORT;
       if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`invalid port: ${portArg}`);
-      const { url } = await startUiServer({ dataDir: root, port, readOnly: args.includes("--read-only") });
-      print(`Agent Black Box UI: ${url}${args.includes("--read-only") ? " (read-only)" : ""}`);
+      const hosted = args.includes("--hosted");
+      const readOnly = hosted || args.includes("--read-only");
+      const { url } = await startUiServer({ dataDir: root, port, readOnly, hosted });
+      print(`Agent Black Box UI: ${url}${hosted ? " (hosted: public, read-only, any Host header)" : readOnly ? " (read-only)" : ""}`);
       print(`Data dir: ${root}. Ctrl+C to stop.`);
       return;
     }

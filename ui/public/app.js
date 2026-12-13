@@ -266,6 +266,9 @@ function renderMode() {
     el.title = "Reading the local data dir; updates every 1.5 s";
   } else if (state.mode === "read-only") {
     el.textContent = "Read-only";
+  } else if (state.mode === "hosted") {
+    el.textContent = "Public demo · read-only";
+    el.title = "Recorded sessions, verified live on every visit; nothing here can be changed";
   } else {
     el.textContent = state.exportedAt ? `Snapshot · ${fmtDate(state.exportedAt)}` : "Snapshot";
     el.title = "Static export: integrity was verified at export time";
@@ -661,7 +664,7 @@ function stepEl(s, ctx) {
           h("strong", {}, "Claim contradicted."),
           " The agent reported this as harmless, but ",
           claim.contradicted_by.map((seq, i) => [i ? ", " : "", stepLink(seq)]),
-          " show otherwise.",
+          claim.contradicted_by.length === 1 ? " shows otherwise." : " show otherwise.",
         ),
       blocked && flag("warn", h("strong", {}, "Not executed."), " ", blockedWhy),
       outputEl(s),

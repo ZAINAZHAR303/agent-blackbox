@@ -86,7 +86,19 @@ npm run ui                                           # http://localhost:7420 (UI
 npm run -s blackbox -- ui --read-only                # look, but no replay/propose/approve
 npm run -s blackbox -- ui export ./site              # static read-only copy for any static host
 npm run -s blackbox -- ui export ./site --session <id> --session <id>
+npm run -s blackbox -- ui --hosted --port 8080       # public demo behind an HTTPS proxy (see below)
 ```
+
+**Public demo on BoxLite:** https://8080-d-4150433338353430656e6b79.proxy.boxlite.ai
+(the demo story: two normal days, the incident, the approved rule, the denied rerun; the
+incident replayed on Sandcovery). Every visit verifies the signed logs and the Git anchor live.
+
+`deploy/boxlite/deploy.sh <data dir>` publishes a data dir there: it bundles the built app and
+the sessions (never the private signing key, tokens or pending approvals), creates a BoxLite box
+(`node:22`, never auto-stopped or deleted) whose main process is `blackbox ui --hosted`, and opens
+a public tunnel. Needs Docker, `npm run build` and `BOXLITE_API_KEY` in `.env`; `--fresh`
+replaces the box (and the URL). `--hosted` is read-only with no way to turn writes on, listens on
+0.0.0.0 and accepts any `Host` header, so use it only for data you mean to publish.
 
 One page for the whole loop, on one session:
 

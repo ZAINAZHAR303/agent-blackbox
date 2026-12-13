@@ -22,7 +22,8 @@ import { pendingApprovals, policyFileOf, rules, sessionList, sessionView } from 
  *
  * Local only: it binds to 127.0.0.1, refuses other Host headers (DNS rebinding) and
  * needs a custom header on every POST (no cross-site form posts). --read-only drops
- * every POST.
+ * every POST. --hosted (a public demo behind an HTTPS proxy) is read-only, listens on
+ * 0.0.0.0 and accepts any Host header.
  */
 
 export const DEFAULT_UI_PORT = 7420;
@@ -43,6 +44,13 @@ export interface UiServerOptions {
   dataDir: string;
   env?: NodeJS.ProcessEnv;
   readOnly?: boolean;
+  /**
+   * Public demo behind a host's HTTPS proxy (e.g. a BoxLite tunnel): always read-only
+   * (no POST at all), and any Host header is accepted, since the proxy's name is not
+   * known in advance and nothing on the page can change state. Only for data you mean
+   * to publish.
+   */
+  hosted?: boolean;
 }
 
 class HttpError extends Error {
@@ -105,12 +113,14 @@ function toolJson(result: Awaited<ReturnType<typeof callBlackBoxTool>>): unknown
 
 export function createUiHandler(opts: UiServerOptions) {
   const { dataDir } = opts;
+  const hosted = opts.hosted === true;
+  const readOnly = hosted || opts.readOnly === true;
   const toolOpts = { dataDir, env: opts.env ?? process.env };
 
   async function api(method: string, parts: string[], req: IncomingMessage): Promise<unknown> {
     const [a, b, c] = parts;
     if (method === "GET") {
-      if (a === "info" && !b) return { mode: opts.readOnly ? "read-only" : "live" };
+      if (a === "info" && !b) return { mode: hosted ? "hosted" : readOnly ? "read-only" : "live" };
       if (a === "sessions" && !b) return { sessions: sessionList(dataDir) };
       if (a === "sessions" && b && !c) return sessionView(dataDir, assertSessionId(b));
       if (a === "sessions" && b && c === "verify") return toolJson(await callBlackBoxTool("verify_session", { session_id: b }, toolOpts));
@@ -119,7 +129,7 @@ export function createUiHandler(opts: UiServerOptions) {
       throw new HttpError(404, "not found");
     }
     if (method !== "POST") throw new HttpError(405, "method not allowed");
-    if (opts.readOnly) throw new HttpError(403, "this UI is read-only");
+    if (readOnly) throw new HttpError(403, "this UI is read-only");
     if (req.headers["x-abb-ui"] !== "1") throw new HttpError(403, "missing x-abb-ui header");
     const body = await readBody(req);
 
@@ -155,7 +165,7 @@ export function createUiHandler(opts: UiServerOptions) {
   return async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     try {
       const host = (req.headers.host ?? "").replace(/:\d+$/, "").toLowerCase();
-      if (!LOCAL_HOSTS.has(host)) throw new HttpError(403, "the Black Box UI only answers on localhost");
+      if (!hosted && !LOCAL_HOSTS.has(host)) throw new HttpError(403, "the Black Box UI only answers on localhost");
       const url = new URL(req.url ?? "/", "http://localhost");
       const file = STATIC_FILES[url.pathname];
       if (file && req.method === "GET") {
@@ -178,7 +188,8 @@ export function startUiServer(opts: UiServerOptions & { port?: number; host?: st
   const server = createServer((req, res) => void handle(req, res));
   // Replays can take a minute: keep the socket open for them.
   server.requestTimeout = 5 * 60_000;
-  const host = opts.host ?? "127.0.0.1";
+  // Hosted mode listens on every interface so the host's proxy can reach it.
+  const host = opts.host ?? (opts.hosted ? "0.0.0.0" : "127.0.0.1");
   return new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(opts.port ?? DEFAULT_UI_PORT, host, () => {
