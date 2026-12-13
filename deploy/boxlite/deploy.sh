@@ -48,3 +48,7 @@ if [ -s "$WORK/gateway-url.txt" ]; then
   cp "$WORK/gateway-url.txt" "$REPO/.gateway-url"
   echo "Hosted gateway URL saved to .gateway-url (gitignored). Anyone with it can use the hosted tools."
 fi
+if [ -s "$WORK/viewer-url.txt" ]; then
+  cp "$WORK/viewer-url.txt" "$REPO/.viewer-url"
+  echo "Black Box viewer URL (show_black_box in the chat) saved to .viewer-url (gitignored)."
+fi

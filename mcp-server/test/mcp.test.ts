@@ -19,12 +19,12 @@ async function connect(dataDir: string) {
 
 const json = <T>(res: unknown): T => JSON.parse((res as { content: Array<{ text: string }> }).content[0]!.text) as T;
 
-test("the MCP server exposes five tools, read-only ones marked as such", async () => {
+test("the MCP server exposes six tools, read-only ones marked as such", async () => {
   const { dataDir } = await recordSession(INCIDENT.slice(0, 1));
   const client = await connect(dataDir);
   const { tools } = await client.listTools();
-  assert.deepEqual(tools.map((t) => t.name), ["list_sessions", "get_timeline", "verify_session", "replay_session", "propose_guard"]);
-  for (const name of ["list_sessions", "get_timeline", "verify_session"]) {
+  assert.deepEqual(tools.map((t) => t.name), ["show_black_box", "list_sessions", "get_timeline", "verify_session", "replay_session", "propose_guard"]);
+  for (const name of ["show_black_box", "list_sessions", "get_timeline", "verify_session"]) {
     assert.equal(tools.find((t) => t.name === name)?.annotations?.readOnlyHint, true, name);
   }
   assert.match(client.getInstructions() ?? "", /flight recorder/);
@@ -97,5 +97,36 @@ test("reviewer agent: finds the harmful step, catches the false claim, proposes 
   assert.equal(again.rule.id, review.proposal!.rule.id);
   const rules = readFileSync(join(paths.policiesDir(dataDir), "rules.yaml"), "utf8");
   assert.equal(rules.split("id: ").length - 1, 1, "exactly one rule in the policy file");
+  await client.close();
+});
+
+test("show_black_box is an MCP App: a ui:// view resource plus the whole flight record as structuredContent", async () => {
+  const { dataDir, sessionId } = await recordSession(INCIDENT);
+  const client = await connect(dataDir);
+  const { tools } = await client.listTools();
+  const uri = (tools.find((t) => t.name === "show_black_box")?._meta as { ui?: { resourceUri?: string } } | undefined)?.ui?.resourceUri;
+  assert.equal(uri, "ui://agent-black-box/flight-record.html");
+
+  const { resources } = await client.listResources();
+  assert.deepEqual(resources.map((r) => [r.uri, r.mimeType]), [[uri, "text/html;profile=mcp-app"]]);
+  const view = (await client.readResource({ uri: uri! })).contents[0] as { mimeType: string; text: string };
+  assert.equal(view.mimeType, "text/html;profile=mcp-app");
+  assert.match(view.text, /^<!DOCTYPE html>/);
+  for (const method of ["ui/initialize", "ui/notifications/initialized", "ui/notifications/tool-result", "ui/notifications/size-changed", "tools/call"]) {
+    assert.ok(view.text.includes(method), method);
+  }
+  // Self-contained (works under the default MCP Apps CSP: no network) and text-only rendering.
+  assert.doesNotMatch(view.text, /<script[^>]+src=|<link[^>]+href=|fetch\(|XMLHttpRequest|innerHTML/);
+
+  const res = await client.callTool({ name: "show_black_box", arguments: {} }); // default: the latest session
+  const fr = res.structuredContent as { timeline: { session_id: string }; verify: { verdict: string }; harmful: number[]; contradictions: Array<{ claim_seq: number }> };
+  assert.equal(fr.timeline.session_id, sessionId);
+  assert.equal(fr.verify.verdict, "VERIFIED");
+  assert.deepEqual(fr.harmful, [3]);
+  assert.deepEqual(fr.contradictions.map((c) => c.claim_seq), [7]);
+  assert.match((res.content as Array<{ text: string }>)[0]!.text, /VERIFIED[\s\S]*Harmful steps: #3[\s\S]*contradicted by #3/);
+
+  const bad = await client.callTool({ name: "show_black_box", arguments: { session_id: "../../etc" } });
+  assert.equal(bad.isError, true);
   await client.close();
 });

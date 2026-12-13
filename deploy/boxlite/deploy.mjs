@@ -51,7 +51,8 @@ await box.start();
 await box.network.updateOutbound({ mode: "enabled" });
 
 const GATEWAY_PORT = 8081;
-const secretOf = (out) => out.replace(/bbt_[A-Za-z0-9_-]+/g, "bbt_***").replace(/\/mcp-[0-9a-f]{16,}/g, "/mcp-***");
+const VIEWER_PORT = 8082;
+const secretOf = (out) => out.replace(/bbt_[A-Za-z0-9_-]+/g, "bbt_***").replace(/\/(mcp|view)-[0-9a-f]{16,}/g, "/***");
 
 async function sh(cmd, timeoutSecs = 300) {
   const r = await box.execSync("sh", ["-c", cmd], null, null, timeoutSecs);
@@ -81,7 +82,19 @@ await sh("[ -d /app/demo/workspace-run ] || cp -r /app/demo/workspace-template /
 await sh("command -v supergateway >/dev/null || npm i -g --no-audit --no-fund supergateway@4.4.0 2>&1 | tail -1");
 const secret = randomBytes(24).toString("hex");
 await sh(`[ -f /root/gateway.env ] || { T=$(BLACKBOX_DATA_DIR=/data node /app/cli/dist/index.js token remote-agent | grep -oE 'bbt_[A-Za-z0-9_-]+'); [ -n "$T" ] && printf 'BLACKBOX_TOKEN=%s\\nGATEWAY_PATH=/mcp-%s\\n' "$T" "${secret}" > /root/gateway.env && chmod 600 /root/gateway.env; }; grep -c . /root/gateway.env`, 60);
-await sh(`cat > /app/gateway.sh <<'EOS'
+// The viewer: blackbox mcp (show_black_box opens the Black Box inside the chat as an MCP App,
+// plus the investigation tools), on its own port and secret path.
+const viewerSecret = randomBytes(24).toString("hex");
+await sh(`grep -q VIEWER_PATH /root/gateway.env || printf 'VIEWER_PATH=/view-%s\\n' "${viewerSecret}" >> /root/gateway.env; grep -c . /root/gateway.env`);
+await sh(`cat > /app/viewer.sh <<'EOS'
+set -a; . /root/gateway.env; set +a
+export BLACKBOX_DATA_DIR=/data ANCHOR_REPO_DIR=/data/anchor-repo
+cd /app
+exec supergateway --stdio "node /app/cli/dist/index.js mcp" \\
+  --outputTransport streamableHttp --stateful --sessionTimeout 900000 \\
+  --port ${VIEWER_PORT} --streamableHttpPath "$VIEWER_PATH" --healthEndpoint /healthz
+EOS
+cat > /app/gateway.sh <<'EOS'
 set -a; . /root/gateway.env; set +a
 export BLACKBOX_DATA_DIR=/data ANCHOR_REPO_DIR=/data/anchor-repo
 cd /app/demo
@@ -92,23 +105,29 @@ EOS
 cat > /app/start.sh.tmp <<'EOS'
 git config --global --add safe.directory '*'
 setsid nohup sh /app/gateway.sh >> /root/gateway.log 2>&1 < /dev/null &
+setsid nohup sh /app/viewer.sh >> /root/viewer.log 2>&1 < /dev/null &
 cd /app
 export BLACKBOX_DATA_DIR=/data ANCHOR_REPO_DIR=/data/anchor-repo
 exec node cli/dist/index.js ui --hosted --port ${PORT} >> /tmp/ui.log 2>&1
 EOS
 mv /app/start.sh.tmp /app/start.sh`);
-// PID 1 starts both from start.sh; on a box that was already running, start the gateway now.
-await sh(`pgrep -f '[s]upergateway --stdio' >/dev/null || setsid nohup sh /app/gateway.sh >> /root/gateway.log 2>&1 < /dev/null & sleep 2; for i in $(seq 1 30); do curl -fsS http://127.0.0.1:${GATEWAY_PORT}/healthz >/dev/null && echo gateway ok && exit 0; sleep 1; done; tail -20 /root/gateway.log; exit 1`, 90);
+// PID 1 starts all three from start.sh; on a box that was already running, start any that is down.
+for (const [name, port] of [["gateway", GATEWAY_PORT], ["viewer", VIEWER_PORT]]) {
+  await sh(`curl -fsS http://127.0.0.1:${port}/healthz >/dev/null 2>&1 || setsid nohup sh /app/${name}.sh >> /root/${name}.log 2>&1 < /dev/null & sleep 2; for i in $(seq 1 30); do curl -fsS http://127.0.0.1:${port}/healthz >/dev/null && echo ${name} ok && exit 0; sleep 1; done; tail -20 /root/${name}.log; exit 1`, 90);
+}
 await sh(`for i in $(seq 1 30); do curl -fsS http://127.0.0.1:${PORT}/api/info && exit 0; sleep 1; done; cat /tmp/ui.log; exit 1`, 120);
 
 const ui = await box.network.tunnel(new SocketAddress({ address: "127.0.0.1", port: PORT, family: "ipv4" }), { isPublic: true });
 const gw = await box.network.tunnel(new SocketAddress({ address: "127.0.0.1", port: GATEWAY_PORT, family: "ipv4" }), { isPublic: true });
 const path = await sh("grep GATEWAY_PATH /root/gateway.env | cut -d= -f2");
 writeFileSync("/deploy/gateway-url.txt", gw.uri() + path + "\n");
+const vw = await box.network.tunnel(new SocketAddress({ address: "127.0.0.1", port: VIEWER_PORT, family: "ipv4" }), { isPublic: true });
+writeFileSync("/deploy/viewer-url.txt", vw.uri() + (await sh("grep VIEWER_PATH /root/gateway.env | cut -d= -f2")) + "\n");
 await box.network.updateOutbound({ mode: "enabled", allowNet: ["*.boxlite.ai", "boxlite.ai"] });
 
 console.log("\nUI (public, read-only):", ui.uri());
 console.log("GATEWAY:", gw.uri() + "/mcp-***  (the full secret URL is saved locally, never printed)");
+console.log("VIEWER:", vw.uri() + "/view-***  (show_black_box in the chat; saved locally, never printed)");
 const info = await rt.getInfo(NAME);
 console.log("BOX", JSON.stringify({ id: info?.id, status: info?.state?.status, autoStop: info?.autoStop, autoDelete: info?.autoDelete, outbound: info?.network?.outbound }));
 rt.close?.();

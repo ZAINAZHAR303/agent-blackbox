@@ -188,6 +188,20 @@ Hosted vs local: the gateway can only record tools it can reach, so it fits tool
 anyway (APIs, a cloud workspace). To record what an agent does to your own computer's files, use
 the local proxy above.
 
+### See the Black Box inside the chat (MCP App)
+
+`blackbox mcp` has a `show_black_box` tool that is an [MCP App](https://blog.modelcontextprotocol.io/posts/2026-01-26-mcp-apps/):
+in clients that support MCP Apps (Claude, ChatGPT, VS Code...) asking *"show me the black box of the
+last session"* opens an interactive view right in the conversation: every tool call with its exact
+command or arguments, the guard decision, approvals, results and durations, harmful steps and
+contradicted claims, guard rules, plus **Verify again** and **Replay** buttons. The model itself only
+gets a short text summary; the view is one self-contained page (no network, recorded content inserted
+as text only). Other clients still get the summary and the other tools.
+
+Locally, add `blackbox mcp` as an MCP server (see the Claude app example above). Hosted, the viewer
+runs in the same BoxLite box on its own secret URL (`deploy/boxlite/deploy.sh` saves it to the
+gitignored `.viewer-url`); add it as a second connector next to the gateway.
+
 ## Prove: signing, verify, anchor
 
 Records are signed with an Ed25519 key only the proxy holds (`@abb/chain`). Hash = SHA-256 of the
