@@ -419,19 +419,32 @@ function sessionPage(v) {
       ),
     ),
     h("div", { class: "cards" }, integrityCard(), replayCard(v, running), reviewCard(v, blocked)),
-    h("div", { class: "section-title" }, h("h2", {}, "Timeline"), h("span", {}, "Every tool call in order: what was asked, what the guard decided, who approved, what came back.")),
+    h("div", { class: "section-title" }, h("span", { class: "stage" }, "Record"), h("h2", {}, "Every tool call, in order"), h("span", {}, "What the agent asked for, what the guard decided, who approved it, and what came back.")),
     t.steps.length === 0
       ? h("div", { class: "muted" }, "No tool calls recorded yet.")
       : h("div", { class: "timeline" }, t.steps.map((s) => stepEl(s, ctx))),
   );
 }
 
-function card(kind, label, stage, ...body) {
-  return h("section", { class: `card ${kind}` }, h("div", { class: "label" }, h("span", {}, label), h("span", { class: "stage" }, stage)), ...body);
+const QUESTIONS = {
+  Integrity: ["2", "Prove", "Was the log changed?"],
+  Reproduction: ["3", "Reproduce", "Can it be reproduced?"],
+  Review: ["4", "Guard", "Was anything harmful done?"],
+};
+
+function card(kind, label, _stage, ...body) {
+  const [, stage, question] = QUESTIONS[label] ?? ["", label, label];
+  return h(
+    "section",
+    { class: `card ${kind}` },
+    h("div", { class: "label" }, h("span", { class: "stage" }, stage), h("h3", {}, question)),
+    ...body,
+  );
 }
 
-function big(kind, icon, text) {
-  return h("div", { class: `big ${kind}` }, icon && h("span", { class: `icon ${kind}` }, icon), text);
+/** The verdict, set like a rubber stamp. (The icon argument is kept for call sites; not drawn.) */
+function big(kind, _icon, text) {
+  return h("div", { class: `big ${kind}` }, text);
 }
 
 function integrityCard() {
@@ -562,7 +575,7 @@ function reviewCard(v, blocked) {
         { class: "foot" },
         proposed
           ? h("span", { class: `chip ${proposed.rule.status === "approved" ? "ok" : "warn"}` }, `rule ${proposed.rule.id} · ${proposed.rule.status}`)
-          : canAct() && h("button", { class: "btn small primary", onclick: () => (location.hash = `#/s/${encodeURIComponent(sid())}/${first.seq}`) }, "Turn it into a guard rule →"),
+          : canAct() && h("button", { class: "btn small primary", onclick: () => (location.hash = `#/s/${encodeURIComponent(sid())}/${first.seq}`) }, "Draft a guard rule"),
       ),
     );
   }
@@ -696,7 +709,7 @@ function ruleEl({ rule, proof }, { showOrigin }) {
 
   let approveRow;
   if (rule.status === "approved") {
-    approveRow = h("div", { class: "rule-approve" }, h("span", { class: "live" }, "● Live."), ` Approved by ${rule.approved_by}${rule.approved_at ? ` on ${fmtDate(rule.approved_at)}` : ""}. The proxy enforces it from the next session.`);
+    approveRow = h("div", { class: "rule-approve" }, h("span", { class: "live" }, "Live."), ` Approved by ${rule.approved_by}${rule.approved_at ? ` on ${fmtDate(rule.approved_at)}` : ""}. The proxy enforces it from the next session.`);
   } else if (rule.status === "draft") {
     const ready = proof?.passed;
     approveRow = h(
@@ -715,7 +728,6 @@ function ruleEl({ rule, proof }, { showOrigin }) {
     h(
       "div",
       { class: "rule-head" },
-      h("span", { class: "chip accent" }, "guard rule"),
       h("span", { class: "rid" }, rule.id),
       h("span", { class: `chip ${statusCls}` }, rule.status),
       h("span", { class: `chip ${rule.action === "deny" ? "bad" : "warn"}` }, rule.action.replace("_", " ")),
@@ -730,7 +742,6 @@ function ruleEl({ rule, proof }, { showOrigin }) {
           h(
             "div",
             { class: "muted" },
-            proof.incident.blocked ? "✓ " : "✕ ",
             "Incident ",
             h("span", { class: "mono" }, `${proof.incident.session_id}#${proof.incident.intent_seq}`),
             proof.incident.blocked ? ` is blocked (${proof.incident.decision.replace("_", " ")})` : " is NOT blocked",
@@ -738,7 +749,6 @@ function ruleEl({ rule, proof }, { showOrigin }) {
           h(
             "div",
             { class: "muted" },
-            proof.history.false_blocks.length === 0 ? "✓ " : "✕ ",
             `${plural(proof.history.steps_checked, "legitimate past step")} across ${plural(proof.history.sessions_checked, "session")}: `,
             proof.history.false_blocks.length === 0 ? "none would be blocked" : `${proof.history.false_blocks.length} would be wrongly blocked`,
           ),

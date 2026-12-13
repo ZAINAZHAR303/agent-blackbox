@@ -13,40 +13,54 @@ export const VIEW_URI = "ui://agent-black-box/flight-record.html";
 export const VIEW_MIME = "text/html;profile=mcp-app";
 
 const CSS = String.raw`
-:root { color-scheme: light dark; --bg: light-dark(#ffffff, #14161a); --card: light-dark(#f6f7f9, #1d2026);
-  --line: light-dark(#e3e6ea, #2c3038); --text: light-dark(#14161a, #e8eaed); --muted: light-dark(#5d6470, #9aa1ad);
-  --ok: #1f9d55; --bad: #e5484d; --warn: #d9822b; --accent: #ff7a1a;
-  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+:root { color-scheme: light dark;
+  --bg: light-dark(#f4f1e9, #151513); --sheet: light-dark(#fbfaf6, #1c1c19);
+  --rule: light-dark(#ddd7c8, #2e2d29); --rule-2: light-dark(#c3bba7, #46443e);
+  --text: light-dark(#1d1c19, #eceae3); --muted: light-dark(#85806f, #87837a); --ink-2: light-dark(#4f4c45, #bdb9ae);
+  --ok: light-dark(#2d6a40, #82c497); --bad: light-dark(#cf4a12, #ff7438); --bad-tint: light-dark(#f8e4d8, #3a2116);
+  --warn: light-dark(#8a5a00, #e2b45a);
+  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Charter, Georgia, serif;
+  --mono: "Cascadia Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace; }
 [data-theme="light"] { color-scheme: light; } [data-theme="dark"] { color-scheme: dark; }
 * { box-sizing: border-box; }
-body { margin: 0; padding: 14px; background: var(--bg); color: var(--text);
-  font: 14px/1.45 var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif); }
-.head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-.brand { font-weight: 700; } .brand b { color: var(--accent); }
+body { margin: 0; padding: 16px 18px; background: var(--bg); color: var(--text);
+  font: 14px/1.5 var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif); font-variant-numeric: tabular-nums; }
+.head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding-bottom: 10px; border-bottom: 1px solid var(--text); }
+.brand { font: 600 16px/1 var(--serif); display: inline-flex; align-items: center; gap: 8px; }
+.mark { width: 12px; height: 12px; background: var(--bad); box-shadow: inset 0 -4px 0 rgba(0,0,0,.22); display: inline-block; }
 .sid, code, pre { font-family: var(--mono); } .sid { color: var(--muted); font-size: 12px; }
-.facts { color: var(--muted); font-size: 12px; margin: 4px 0 12px; }
-.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; margin-bottom: 14px; }
-.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
-.card .k { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
-.card .v { font-size: 17px; font-weight: 700; margin: 2px 0; }
-.card .s { font-size: 12px; color: var(--muted); }
+.facts { color: var(--muted); font-size: 12px; margin: 8px 0 4px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); border-bottom: 1px solid var(--rule); margin-bottom: 14px; }
+.card { padding: 12px 14px 12px 0; border-right: 1px solid var(--rule); margin-right: 14px; }
+.card:last-child { border-right: 0; margin-right: 0; }
+.card .k { font: 500 10.5px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
+.card .v { display: inline-block; font: 700 12px/1 var(--mono); letter-spacing: .16em; text-transform: uppercase;
+  padding: 5px 8px 4px; border: 2px solid currentColor; border-radius: 2px; margin-bottom: 6px; color: var(--ink-2); }
+.card .s { font-size: 12.5px; color: var(--ink-2); }
 .ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--warn); }
-.card.bad { border-color: var(--bad); } .card.ok { border-color: var(--ok); }
-button { font: inherit; font-size: 12px; margin-top: 6px; padding: 4px 10px; border-radius: 7px; cursor: pointer;
-  border: 1px solid var(--line); background: var(--bg); color: var(--text); }
-button:disabled { opacity: .6; cursor: default; }
-h2 { font-size: 13px; margin: 14px 0 6px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
-.step { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin-bottom: 6px; }
-.step.harm { border-color: var(--bad); } .step.blocked { border-color: var(--warn); }
-.row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-.seq { font-family: var(--mono); font-size: 12px; color: var(--muted); min-width: 28px; }
-.tool { font-weight: 600; }
-.chip { font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
-.chip.ok { color: var(--ok); border-color: var(--ok); } .chip.bad { color: var(--bad); border-color: var(--bad); }
-.chip.warn { color: var(--warn); border-color: var(--warn); }
-pre { margin: 6px 0 0; padding: 6px 8px; background: var(--card); border-radius: 7px; white-space: pre-wrap;
-  word-break: break-word; font-size: 12px; }
-.flag { font-size: 12px; margin-top: 5px; } details { margin-top: 4px; font-size: 12px; } summary { cursor: pointer; color: var(--muted); }
+.card .v.ok { color: var(--ok); } .card .v.bad { color: var(--bad); background: var(--bad-tint); } .card .v.warn { color: var(--warn); }
+button { font-family: inherit; font-size: 12px; font-weight: 500; line-height: 1; margin-top: 8px; padding: 6px 10px; border-radius: 2px; cursor: pointer;
+  border: 1px solid var(--rule-2); background: var(--sheet); color: var(--text); }
+button:hover:not(:disabled) { border-color: var(--text); }
+button:disabled { opacity: .55; cursor: default; }
+h2 { font: 600 15px/1.3 var(--serif); margin: 16px 0 8px; }
+.step { display: grid; grid-template-columns: 40px 1fr; border-bottom: 1px solid var(--rule); border-left: 3px solid transparent; padding: 9px 0; }
+.step:first-of-type { border-top: 1px solid var(--text); }
+.step.harm { border-left-color: var(--bad); background: linear-gradient(90deg, var(--bad-tint), transparent 60%); }
+.step.blocked { border-left-color: var(--warn); }
+.row { display: flex; gap: 4px 12px; align-items: baseline; flex-wrap: wrap; grid-column: 2; }
+.seq { grid-row: 1; grid-column: 1; padding-left: 8px; font: 600 12px var(--mono); color: var(--muted); }
+.step.harm .seq { color: var(--bad); }
+.tool { font: 600 13px var(--mono); }
+.chip { font: 500 11px var(--mono); color: var(--muted); }
+.chip.ok { color: var(--ok); } .chip.bad { color: var(--bad); font-weight: 600; } .chip.warn { color: var(--warn); font-weight: 600; }
+.step > pre, .step > .flag, .step > details { grid-column: 2; }
+pre { margin: 6px 0 0; padding: 6px 10px; background: var(--sheet); border: 1px solid var(--rule); border-radius: 2px;
+  white-space: pre-wrap; word-break: break-word; font-size: 12px; }
+.step.harm pre { border-color: var(--bad); }
+.flag { font-size: 12.5px; margin-top: 6px; }
+details { margin-top: 4px; font-size: 12px; } summary { cursor: pointer; color: var(--muted); }
+details pre { border: 0; border-left: 2px solid var(--rule-2); background: none; }
 .rule { font-size: 13px; margin-bottom: 4px; } .empty { color: var(--muted); padding: 20px 0; }
 `;
 
@@ -109,7 +123,7 @@ const JS = String.raw`
     var v = data.verify, good = v.verdict === "VERIFIED";
     return h("div", { class: "card " + (good ? "ok" : "bad") },
       h("div", { class: "k" }, "Prove · integrity"),
-      h("div", { class: "v " + (good ? "ok" : "bad") }, good ? "✓ VERIFIED" : "✗ TAMPERED"),
+      h("div", { class: "v " + (good ? "ok" : "bad") }, good ? "Verified" : "Tampered"),
       h("div", { class: "s" }, v.records_checked + " signed records · anchor " + v.anchor.replace("_", " ")),
       v.issues.slice(0, 3).map(function (i) { return h("div", { class: "s bad" }, (i.seq !== null ? "#" + i.seq + " " : "") + i.kind + ": " + i.detail); }),
       h("button", { onclick: reverify, disabled: verifyBusy }, verifyBusy ? "Checking…" : "Verify again"));
@@ -117,7 +131,7 @@ const JS = String.raw`
   function replayCard() {
     var r = data.replay;
     var cls = !r ? "" : r.verdict === "reproduced" ? "ok" : "bad";
-    var big = !r ? "Not replayed" : r.verdict === "reproduced" ? "✓ REPRODUCED" : r.verdict.toUpperCase();
+    var big = !r ? "Not replayed" : r.verdict === "reproduced" ? "Reproduced" : r.verdict;
     var matched = r ? r.steps.filter(function (s) { return s.outcome === "match"; }).length : 0;
     var cassette = r ? r.steps.filter(function (s) { return s.outcome === "served_from_cassette"; }).length : 0;
     return h("div", { class: "card " + cls },
@@ -132,7 +146,7 @@ const JS = String.raw`
     var harmful = data.harmful.length > 0;
     var blocked = data.timeline.steps.filter(function (s) { return s.result && s.result.status === "blocked"; }).length;
     var cls = untrusted ? "bad" : harmful ? "bad" : "ok";
-    var big = untrusted ? "UNTRUSTED" : harmful ? "! INCIDENT" : blocked ? "✓ GUARDED" : "✓ CLEAN";
+    var big = untrusted ? "Untrusted" : harmful ? "Incident" : blocked ? "Guarded" : "Clean";
     return h("div", { class: "card " + cls },
       h("div", { class: "k" }, "Guard · review"),
       h("div", { class: "v " + cls }, big),
@@ -149,8 +163,8 @@ const JS = String.raw`
     var rs = data.replay && data.replay.steps.filter(function (s) { return s.intent_seq === step.seq; })[0];
     var g = step.guard.decision;
     return h("div", { class: "step" + (harmful ? " harm" : blocked ? " blocked" : "") },
+      h("span", { class: "seq" }, "#" + step.seq),
       h("div", { class: "row" },
-        h("span", { class: "seq" }, "#" + step.seq),
         h("span", { class: "tool" }, step.server + "." + step.tool),
         h("span", { class: "chip" }, time(step.ts)),
         h("span", { class: "chip " + (g === "allow" ? "" : g === "deny" ? "bad" : "warn") }, "guard: " + g.replace("_", " ")),
@@ -172,7 +186,7 @@ const JS = String.raw`
     if (!data) { add(root, h("div", { class: "empty" }, "Waiting for the Black Box record…")); return; }
     var t = data.timeline;
     add(root, [
-      h("div", { class: "head" }, h("span", { class: "brand" }, h("b", {}, "■ "), "Agent Black Box"), h("span", { class: "sid" }, t.session_id)),
+      h("div", { class: "head" }, h("span", { class: "brand" }, h("i", { class: "mark" }), "Agent Black Box"), h("span", { class: "sid" }, t.session_id)),
       h("div", { class: "facts" }, "agent " + t.agent_id + (t.client ? " via " + t.client.name : "") + " · " + t.steps.length + " tool calls · " +
         t.record_count + " signed records · started " + new Date(t.started_at).toLocaleString() + (t.ended_at ? "" : " · still recording")),
       h("div", { class: "cards" }, verifyCard(), replayCard(), reviewCard()),
