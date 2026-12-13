@@ -152,6 +152,12 @@ nothing on the internet except BoxLite itself.
 A hosted gateway can only record tools it can reach, so it suits tools that live online anyway.
 To record what an agent does to the files on your own computer, use the local proxy.
 
+To publish your own copy, run `deploy/boxlite/deploy.sh <data dir>` (needs Docker, `npm run build` and
+`BOXLITE_API_KEY` in `.env`). It sets up the read-only UI, the gateway and the in-chat viewer on one
+box, and saves the two secret URLs to `.gateway-url` and `.viewer-url`. The box signs the gateway's
+sessions with the data folder's own key, so publish a demo-only data folder, never one whose key you
+rely on.
+
 ### 3. Inside the chat
 
 `blackbox mcp` is an MCP server for looking at recordings. Its `show_black_box` tool is an

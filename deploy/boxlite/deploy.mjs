@@ -7,8 +7,8 @@
 // Never prints the key.
 //   node deploy.mjs [--fresh]   --fresh deletes an existing demo box first (new URL)
 import { SocketAddress } from "node:net";
-import { randomBytes } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { ApiKeyCredential, BoxliteRestOptions, JsBoxlite } from "@boxlite-ai/boxlite";
 
 const NAME = "agent-black-box-demo";
@@ -74,6 +74,42 @@ if (installed.endsWith("yes")) {
   );
   await sh("cd /app && npm ci --omit=dev --ignore-scripts --no-audit --no-fund 2>&1 | tail -3", 300);
 }
+
+// Signing key. The box must sign with the published data folder's own keypair: without it the
+// gateway would create a second keypair on its first session, and every uploaded session would
+// then fail verification ("signed by someone else"). deploy.sh passes the keypair separately
+// (never inside data.tgz). It is written through exec, because copyIn has produced zero-filled
+// small files, and only when the box does not already hold this exact key. Nothing is printed
+// except fingerprints.
+const sha = (buf) => createHash("sha256").update(buf).digest("hex");
+if (!existsSync("/deploy/signing.key") || !existsSync("/deploy/signing.pub")) {
+  throw new Error("deploy.sh must pass the data folder's keypair (signing.key, signing.pub)");
+}
+const signingKey = readFileSync("/deploy/signing.key");
+const signingPub = readFileSync("/deploy/signing.pub");
+const want = { key: sha(signingKey), pub: sha(signingPub) };
+const fingerprints = async () => {
+  const r = await box.execSync("sh", ["-c", "sha256sum /data/keys/proxy.ed25519.key /data/keys/proxy.ed25519.pub 2>/dev/null | cut -d' ' -f1"], null, null, 60);
+  const [key = "", pub = ""] = r.stdout.trim().split("\n");
+  return { key, pub };
+};
+let have = await fingerprints();
+if (have.key !== want.key || have.pub !== want.pub) {
+  const write = (b64, file, mode) =>
+    `printf '%s' '${b64}' | base64 -d > ${file}.tmp && chmod ${mode} ${file}.tmp && mv ${file}.tmp ${file}`;
+  const r = await box.execSync(
+    "sh",
+    ["-c", ["mkdir -p /data/keys", write(signingKey.toString("base64"), "/data/keys/proxy.ed25519.key", 600), write(signingPub.toString("base64"), "/data/keys/proxy.ed25519.pub", 644), "sync"].join(" && ")],
+    null,
+    null,
+    60,
+  );
+  if (r.exitCode !== 0) throw new Error("could not write the signing key into the box");
+  have = await fingerprints();
+  console.log("\nsigning key installed in the box");
+}
+if (have.key !== want.key || have.pub !== want.pub) throw new Error("the signing key in the box does not match the data folder's key");
+console.log(`signing key: box matches the data folder (pub ${want.pub.slice(0, 16)})`);
 
 // Hosted gateway: remote agents connect over MCP Streamable HTTP, no install. supergateway runs
 // one recording proxy per client session; the URL path is a long random secret (the URL is the

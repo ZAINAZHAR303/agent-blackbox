@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
-# Publishes a read-only Agent Black Box UI on BoxLite Cloud.
+# Publishes Agent Black Box on BoxLite Cloud: the read-only UI, the hosted gateway and the
+# in-chat viewer, all on one box.
 #
 #   deploy/boxlite/deploy.sh <data dir> [--fresh]
 #
 # <data dir> is a BLACKBOX_DATA_DIR with the sessions to publish (record them with
-# npm run demo ...). Everything in it is published except the private signing key,
-# the token files and pending approvals. Needs Docker, a built repo (npm run build)
-# and BOXLITE_API_KEY in the environment or in .env. The key is passed to the container
-# through a temporary env file and never printed.
+# npm run demo ...). Its sessions, rules, proofs, replays and anchor repo are published
+# (never the token files or pending approvals). Its signing keypair is installed in the box
+# separately, so the gateway signs new sessions with the same key: use a demo-only data
+# folder, never one whose key you rely on. Needs Docker, a built repo (npm run build) and
+# BOXLITE_API_KEY in the environment or in .env; that key reaches the container through a
+# temporary env file and is never printed.
 set -euo pipefail
 
 DATA="${1:?usage: deploy/boxlite/deploy.sh <data dir> [--fresh]}"
@@ -36,6 +39,15 @@ if tar -tzf "$WORK/data.tgz" | grep -qE 'ed25519\.key$|tokens\.json|\.token$'; t
   echo "refusing: private material in the data bundle" >&2
   exit 1
 fi
+
+# The data folder's signing keypair, passed separately (never inside data.tgz): the box must sign
+# the gateway's sessions with the same key the uploaded sessions were signed with, or they would all
+# fail verification. Publish a demo-only data folder: the box holds its private key.
+for f in proxy.ed25519.key proxy.ed25519.pub; do
+  [ -s "$DATA/keys/$f" ] || { echo "missing $DATA/keys/$f (run npm run keys with this data dir)" >&2; exit 1; }
+done
+cp "$DATA/keys/proxy.ed25519.key" "$WORK/signing.key"
+cp "$DATA/keys/proxy.ed25519.pub" "$WORK/signing.pub"
 
 cp "$REPO/deploy/boxlite/deploy.mjs" "$WORK/deploy.mjs"
 # Git Bash on Windows: docker.exe needs a Windows path for the work folder.
