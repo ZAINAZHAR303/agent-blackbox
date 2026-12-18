@@ -125,30 +125,30 @@ try {
     const viewerSecret = randomBytes(24).toString("hex");
     await sh(`grep -q VIEWER_PATH /root/gateway.env || printf 'VIEWER_PATH=/view-%s\\n' "${viewerSecret}" >> /root/gateway.env; grep -c . /root/gateway.env`);
     await sh(`cat > /app/viewer.sh <<'EOS'
-    set -a; . /root/gateway.env; set +a
-    export BLACKBOX_DATA_DIR=/data ANCHOR_REPO_DIR=/data/anchor-repo
-    cd /app
-    exec supergateway --stdio "node /app/cli/dist/index.js mcp" \\
-      --outputTransport streamableHttp --stateful --sessionTimeout 900000 \\
-      --port ${VIEWER_PORT} --streamableHttpPath "$VIEWER_PATH" --healthEndpoint /healthz
-    EOS
-    cat > /app/gateway.sh <<'EOS'
-    set -a; . /root/gateway.env; set +a
-    export BLACKBOX_DATA_DIR=/data ANCHOR_REPO_DIR=/data/anchor-repo
-    cd /app/demo
-    exec supergateway --stdio "node /app/cli/dist/index.js proxy --config /app/demo/servers.hosted.json" \\
-      --outputTransport streamableHttp --stateful --sessionTimeout 900000 \\
-      --port ${GATEWAY_PORT} --streamableHttpPath "$GATEWAY_PATH" --healthEndpoint /healthz
-    EOS
-    cat > /app/start.sh.tmp <<'EOS'
-    git config --global --add safe.directory '*'
-    setsid nohup sh /app/gateway.sh >> /root/gateway.log 2>&1 < /dev/null &
-    setsid nohup sh /app/viewer.sh >> /root/viewer.log 2>&1 < /dev/null &
-    cd /app
-    export BLACKBOX_DATA_DIR=/data ANCHOR_REPO_DIR=/data/anchor-repo
-    exec node cli/dist/index.js ui --hosted --port ${PORT} >> /tmp/ui.log 2>&1
-    EOS
-    mv /app/start.sh.tmp /app/start.sh`);
+set -a; . /root/gateway.env; set +a
+export BLACKBOX_DATA_DIR=/data ANCHOR_REPO_DIR=/data/anchor-repo
+cd /app
+exec supergateway --stdio "node /app/cli/dist/index.js mcp" \\
+  --outputTransport streamableHttp --stateful --sessionTimeout 900000 \\
+  --port ${VIEWER_PORT} --streamableHttpPath "$VIEWER_PATH" --healthEndpoint /healthz
+EOS
+cat > /app/gateway.sh <<'EOS'
+set -a; . /root/gateway.env; set +a
+export BLACKBOX_DATA_DIR=/data ANCHOR_REPO_DIR=/data/anchor-repo
+cd /app/demo
+exec supergateway --stdio "node /app/cli/dist/index.js proxy --config /app/demo/servers.hosted.json" \\
+  --outputTransport streamableHttp --stateful --sessionTimeout 900000 \\
+  --port ${GATEWAY_PORT} --streamableHttpPath "$GATEWAY_PATH" --healthEndpoint /healthz
+EOS
+cat > /app/start.sh.tmp <<'EOS'
+git config --global --add safe.directory '*'
+setsid nohup sh /app/gateway.sh >> /root/gateway.log 2>&1 < /dev/null &
+setsid nohup sh /app/viewer.sh >> /root/viewer.log 2>&1 < /dev/null &
+cd /app
+export BLACKBOX_DATA_DIR=/data ANCHOR_REPO_DIR=/data/anchor-repo
+exec node cli/dist/index.js ui --hosted --port ${PORT} >> /tmp/ui.log 2>&1
+EOS
+mv /app/start.sh.tmp /app/start.sh`);
     // PID 1 starts all three from start.sh; on a box that was already running, start any that is down.
     for (const [name, port] of [["gateway", GATEWAY_PORT], ["viewer", VIEWER_PORT]]) {
       await sh(`curl -fsS http://127.0.0.1:${port}/healthz >/dev/null 2>&1 || setsid nohup sh /app/${name}.sh >> /root/${name}.log 2>&1 < /dev/null & sleep 2; for i in $(seq 1 30); do curl -fsS http://127.0.0.1:${port}/healthz >/dev/null && echo ${name} ok && exit 0; sleep 1; done; tail -20 /root/${name}.log; exit 1`, 90);
