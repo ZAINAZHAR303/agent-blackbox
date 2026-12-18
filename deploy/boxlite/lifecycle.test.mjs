@@ -1,8 +1,24 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { withRestrictedOutbound } from "./lifecycle.mjs";
 
 const restricted = { mode: "enabled", allowNet: ["*.boxlite.ai", "boxlite.ai"] };
+
+test("service startup heredoc delimiters remain valid POSIX shell", () => {
+  const source = readFileSync(new URL("./deploy.mjs", import.meta.url), "utf8");
+  const start = source.indexOf("`cat > /app/viewer.sh <<'EOS'") + 1;
+  assert.ok(start > 0);
+  const end = source.indexOf("`);", start);
+  assert.ok(end > start);
+  const script = source.slice(start, end);
+  assert.equal((script.match(/^EOS$/gm) ?? []).length, 3);
+  assert.equal((script.match(/^ +EOS$/gm) ?? []).length, 0);
+  const parsed = spawnSync("/bin/sh", ["-n"], { input: script, encoding: "utf8" });
+  assert.equal(parsed.status, 0, parsed.stderr);
+  assert.equal(parsed.stderr, "");
+});
 
 function fixture({ openError, restoreError } = {}) {
   const events = [];
